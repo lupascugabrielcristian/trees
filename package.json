@@ -1,0 +1,20 @@
+{
+  "name": "grove-daily-forest",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "test": "node --test",
+    "preview": "vite preview"
+  },
+  "dependencies": {
+    "@fontsource-variable/fraunces": "^5.2.0",
+    "@fontsource-variable/manrope": "^5.2.0",
+    "three": "^0.179.0"
+  },
+  "devDependencies": {
+    "vite": "^7.0.0"
+  }
+}
