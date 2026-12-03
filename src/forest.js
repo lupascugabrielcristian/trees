@@ -6,12 +6,17 @@ const TAU = Math.PI * 2;
 const home = new THREE.Vector3(10, 8.1, 13);
 const focus = new THREE.Vector3(0, 0.57, 0);
 const LANDSCAPE_KEY = 'grove-landscape-seed';
-const palette = {
+// Fallback ground palette; each region supplies its own `ground` theme (see regions.js).
+const DEFAULT_GROUND = {
   grass: ['#91a755', '#8ca256', '#9aae61', '#a0b16a', '#a3b76c', '#96a95d', '#8da357', '#9eae61', '#a7b975'],
-  rim: ['#647d42', '#738b49', '#7d9151', '#829550'],
-  upper: ['#98794e', '#9f7f54', '#ac8b5d', '#ad8c61', '#95744a', '#a8875d'],
-  middle: ['#8d6948', '#9c7651', '#a07a55', '#aa835d', '#93704c'],
-  bottom: ['#795a42', '#8c6648', '#946d4c', '#a07853', '#886349'],
+  soil: ['#647d42', '#98794e', '#8d6948', '#795a42'],
+  blades: ['#607b43', '#748c48', '#829a50', '#b0b978', '#c3c882'],
+  bush: ['#4e713f', '#608449', '#6b904a', '#79994e', '#88a253'],
+  rock: ['#888d77', '#989d86', '#a9ab96', '#b8b9a0', '#777f6d'],
+  flowers: ['#e8dca6', '#f4edc7', '#f1edd7', '#dec478', '#d9b9a1'],
+  path: ['#c8b77f', '#caba84', '#cfc18b', '#c5b47e', '#d1c28d', '#ccbb85'],
+  cover: 1,
+  blooms: 1,
 };
 
 function hash(text) {
@@ -171,7 +176,7 @@ function paint(geometry, colors, rand) {
   return mesh;
 }
 
-function island(shape, rand) {
+function island(shape, rand, ground = DEFAULT_GROUND) {
   const group = new THREE.Group();
   const outer = shape.outline.map(([x, z]) => [x, between(-.025, .025, rand), z]);
   const rings = [
@@ -185,13 +190,13 @@ function island(shape, rand) {
     const uneven = scale + between(-.035, .035, rand);
     return [x * uneven, y + between(-variance, variance, rand), z * (uneven + between(-.025, .025, rand))];
   }))];
-  const strata = [palette.rim, palette.upper, palette.middle, palette.bottom, palette.bottom];
+  const strata = [ground.soil[0], ground.soil[1], ground.soil[2], ground.soil[3], ground.soil[3]];
   const side = [];
   for (let j = 0; j < levels.length - 1; j++) {
     const top = levels[j], bottom = levels[j + 1];
     for (let i = 0; i < outer.length; i++) {
       const n = (i + 1) % outer.length;
-      side.push([top[i], top[n], bottom[i], choose(strata[j], rand)], [bottom[i], top[n], bottom[n], choose(strata[j], rand)]);
+      side.push([top[i], top[n], bottom[i], strata[j]], [bottom[i], top[n], bottom[n], strata[j]]);
     }
   }
   const soil = faceted(side, terrainMaterial);
@@ -211,17 +216,17 @@ function island(shape, rand) {
   for (const [a, b] of [[outer, inside], [inside, core]]) {
     for (let i = 0; i < a.length; i++) {
       const n = (i + 1) % a.length;
-      meadow.push([a[i], b[i], a[n], choose(palette.grass, rand)], [b[i], b[n], a[n], choose(palette.grass, rand)]);
+      meadow.push([a[i], b[i], a[n], choose(ground.grass, rand)], [b[i], b[n], a[n], choose(ground.grass, rand)]);
     }
   }
-  for (let i = 0; i < core.length; i++) meadow.push([core[i], [0, 0, 0], core[(i + 1) % core.length], choose(palette.grass, rand)]);
+  for (let i = 0; i < core.length; i++) meadow.push([core[i], [0, 0, 0], core[(i + 1) % core.length], choose(ground.grass, rand)]);
   const turf = faceted(meadow, terrainMaterial);
   turf.receiveShadow = true;
   group.add(turf);
   return group;
 }
 
-function makePath(rand) {
+function makePath(rand, ground = DEFAULT_GROUND) {
   const angle = rand() * TAU;
   const cos = Math.cos(angle), sin = Math.sin(angle);
   const phase = rand() * TAU;
@@ -237,7 +242,7 @@ function makePath(rand) {
   });
   const trail = new THREE.CatmullRomCurve3(controls, false, 'catmullrom', .42);
   const pieces = [];
-  const colors = ['#c8b77f', '#caba84', '#cfc18b', '#c5b47e', '#d1c28d', '#ccbb85'];
+  const colors = ground.path;
   const pairs = [];
   for (let i = 0; i <= 72; i++) {
     const t = i / 72;
@@ -270,14 +275,14 @@ function pathClearance(trail, scale) {
   };
 }
 
-function surroundings(trail, shape, seed, scale = 1) {
+function surroundings(trail, shape, seed, scale = 1, ground = DEFAULT_GROUND) {
   let rand = random(seed);
   const group = new THREE.Group();
   const grass = [];
   const clear = pathClearance(trail, scale);
-  const green = ['#607b43', '#748c48', '#829a50', '#b0b978', '#c3c882'];
+  const green = ground.blades;
   const patches = Array.from({ length: Math.floor(between(20, 34, rand)) }, () => [between(-5.3, 5.3, rand), between(-3.8, 3.8, rand), between(.7, 1.7, rand)]);
-  for (let i = 0; i < Math.min(6800, 460 * scale * scale); i++) {
+  for (let i = 0; i < Math.min(6800, 460 * scale * scale) * (ground.cover ?? 1); i++) {
     const x = between(-5.75, 5.75, rand) * scale, z = between(-4.15, 4.15, rand) * scale;
     if (!shape.contains(x, z, scale, .975) || !clear(x, z, .04)) continue;
     const lushness = patches.reduce((value, [px, pz, radius]) => {
@@ -298,8 +303,8 @@ function surroundings(trail, shape, seed, scale = 1) {
   group.add(blades);
 
   rand = random(seed ^ 0x27D4EB2F);
-  const bushColors = ['#4e713f', '#608449', '#6b904a', '#79994e', '#88a253'];
-  const rockColors = ['#888d77', '#989d86', '#a9ab96', '#b8b9a0', '#777f6d'];
+  const bushColors = ground.bush;
+  const rockColors = ground.rock;
   const rock = (x, z, size) => {
     const stone = paint(new THREE.DodecahedronGeometry(1, 0), rockColors, rand);
     stone.position.set(x, size * .35, z);
@@ -307,7 +312,7 @@ function surroundings(trail, shape, seed, scale = 1) {
     stone.rotation.set(rand() * .5, rand() * TAU, rand() * .6);
     group.add(stone);
   };
-  for (let cluster = 0; cluster < Math.floor(between(8, 16, rand)); cluster++) {
+  for (let cluster = 0; cluster < Math.floor(between(8, 16, rand) * (ground.cover ?? 1)); cluster++) {
     const point = scatterPoint(rand, shape, clear, scale, .91);
     if (!point) continue;
     const [x, z] = point, size = between(.15, .3, rand);
@@ -318,7 +323,7 @@ function surroundings(trail, shape, seed, scale = 1) {
     }
   }
   rand = random(seed ^ 0x165667B1);
-  for (let cluster = 0; cluster < Math.floor(between(12, 22, rand)); cluster++) {
+  for (let cluster = 0; cluster < Math.floor(between(12, 22, rand) * (ground.cover ?? 1)); cluster++) {
     const point = scatterPoint(rand, shape, clear, scale, .9);
     if (!point) continue;
     const [x, z] = point, size = between(.18, .34, rand);
@@ -335,11 +340,11 @@ function surroundings(trail, shape, seed, scale = 1) {
   }
   rand = random(seed ^ 0xD3A2646C);
   const wildflowers = [];
-  for (let patch = 0; patch < Math.floor(between(9, 18, rand)); patch++) {
+  for (let patch = 0; patch < Math.floor(between(9, 18, rand) * (ground.blooms ?? 1)); patch++) {
     const point = scatterPoint(rand, shape, clear, scale, .9);
     if (!point) continue;
     const [x, z] = point;
-    const color = choose(['#e8dca6', '#f4edc7', '#f1edd7', '#dec478', '#d9b9a1'], rand);
+    const color = choose(ground.flowers, rand);
     for (let i = 0; i < Math.floor(between(5, 13, rand)); i++) {
       const bx = x + between(-.34, .34, rand), bz = z + between(-.28, .28, rand);
       if (!shape.contains(bx, bz, scale, .97) || !clear(bx, bz, .04)) continue;
@@ -792,12 +797,13 @@ export function createForest(container) {
 
   let seed = groveSeed();
   let shape = islandShape(random(seed));
-  let terrain = island(shape, random(seed ^ 0x9E3779B9));
-  let { path, trail } = makePath(random(seed ^ 0x85EBCA6B));
+  let groundTheme = regionFor(DEFAULT_REGION).ground ?? DEFAULT_GROUND;
+  let terrain = island(shape, random(seed ^ 0x9E3779B9), groundTheme);
+  let { path, trail } = makePath(random(seed ^ 0x85EBCA6B), groundTheme);
   const ground = new THREE.Group();
   ground.add(terrain, path);
   let landScale = 1;
-  let decor = surroundings(trail, shape, seed ^ 0xC2B2AE35);
+  let decor = surroundings(trail, shape, seed ^ 0xC2B2AE35, 1, groundTheme);
   scene.add(ground, decor);
   let animalProfile = regionFor(DEFAULT_REGION).animal;
   let animal = animalMesh(animalProfile);
@@ -839,6 +845,20 @@ export function createForest(container) {
     dirty = true;
     request();
   }, 30_000);
+
+  function rebuildGround() {
+    const dispose = node => node.traverse(child => child.geometry?.dispose());
+    dispose(ground);
+    decor.removeFromParent();
+    dispose(decor);
+    terrain = island(shape, random(seed ^ 0x9E3779B9), groundTheme);
+    ({ path, trail } = makePath(random(seed ^ 0x85EBCA6B), groundTheme));
+    ground.clear();
+    ground.add(terrain, path);
+    ground.scale.set(landScale, 1, landScale);
+    decor = surroundings(trail, shape, seed ^ 0xC2B2AE35, landScale, groundTheme);
+    scene.add(decor);
+  }
 
   const planted = new Map();
   let lastTrees = [];
@@ -920,23 +940,26 @@ export function createForest(container) {
         placeAnimal();
         describeAnimal(animalProfile);
       }
+      const nextGround = selectedRegion.ground ?? DEFAULT_GROUND;
+      const groundChanged = nextGround !== groundTheme;
+      if (groundChanged) groundTheme = nextGround;
       const nextScale = Math.max(1, Math.sqrt((trees.length + 6) / 18));
-      if (nextScale !== landScale) {
+      const scaleChanged = nextScale !== landScale;
+      if (scaleChanged) {
         camera.position.sub(controls.target).multiplyScalar(nextScale / landScale).add(controls.target);
         landScale = nextScale;
-        ground.scale.set(landScale, 1, landScale);
-        placeAnimal();
         shadow.scale.set(landScale, landScale, 1);
         shadow.position.set(.36 * landScale, -1.65, .27 * landScale);
         applyLighting(hoursNow(), landScale);
         const range = 8 * landScale;
         Object.assign(sun.shadow.camera, { left: -range, right: range, top: range, bottom: -range, far: 24 * landScale });
         sun.shadow.camera.updateProjectionMatrix();
-        decor.removeFromParent();
-        decor.traverse(child => child.geometry?.dispose());
-        decor = surroundings(trail, shape, seed ^ 0xC2B2AE35, landScale);
-        scene.add(decor);
-        resize();
+      }
+      if (scaleChanged || groundChanged) {
+        rebuildGround();
+        animalSpot = animalSpotFor(trail);
+        placeAnimal();
+        if (scaleChanged) resize();
       }
       const positions = positionTrees(trees, landScale, pathClearance(trail, landScale), shape);
       for (const tree of planted.values()) tree.userData.size = 0;
@@ -991,18 +1014,8 @@ export function createForest(container) {
     reshuffle() {
       seed = newSeed();
       try { localStorage.setItem(LANDSCAPE_KEY, String(seed)); } catch {}
-      const dispose = node => node.traverse(child => child.geometry?.dispose());
-      dispose(ground);
-      decor.removeFromParent();
-      dispose(decor);
       shape = islandShape(random(seed));
-      terrain = island(shape, random(seed ^ 0x9E3779B9));
-      ({ path, trail } = makePath(random(seed ^ 0x85EBCA6B)));
-      ground.clear();
-      ground.add(terrain, path);
-      ground.scale.set(landScale, 1, landScale);
-      decor = surroundings(trail, shape, seed ^ 0xC2B2AE35, landScale);
-      scene.add(decor);
+      rebuildGround();
       animalSpot = animalSpotFor(trail);
       placeAnimal();
       api.update(lastTrees, false, lastRegion);
