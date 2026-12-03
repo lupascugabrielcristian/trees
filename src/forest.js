@@ -31,6 +31,55 @@ function random(seed) {
 
 const choose = (items, rand) => items[Math.floor(rand() * items.length)];
 const between = (a, b, rand) => a + (b - a) * rand();
+const mix = (a, b, t) => a + (b - a) * t;
+
+function hoursNow() {
+  const now = new Date();
+  return now.getHours() + now.getMinutes() / 60 + now.getSeconds() / 3600;
+}
+
+// Lighting keyframes over a 24-hour cycle. Colors are final display values.
+const DAY_KEYS = [
+  { hour: 0,    sky: '#1a2136', sun: '#a9b8d6', sunI: 0.45, hemi: 0.32, hemiSky: '#20263c', hemiGround: '#0a0e1a', fill: 0.16, rim: 0.30 },
+  { hour: 5.5,  sky: '#39455f', sun: '#c4d0e6', sunI: 0.55, hemi: 0.45, hemiSky: '#2c3550', hemiGround: '#0c101c', fill: 0.20, rim: 0.40 },
+  { hour: 7,    sky: '#ffd9a0', sun: '#ff9c47', sunI: 1.50, hemi: 0.80, hemiSky: '#ffe0b0', hemiGround: '#4a3520', fill: 0.30, rim: 0.70 },
+  { hour: 10,   sky: '#dbe9ff', sun: '#ffe3b0', sunI: 2.40, hemi: 1.15, hemiSky: '#eef4ff', hemiGround: '#3f4a2d', fill: 0.40, rim: 1.05 },
+  { hour: 12.5, sky: '#eaf4ff', sun: '#fff4e0', sunI: 3.00, hemi: 1.30, hemiSky: '#ffffff', hemiGround: '#3f4a2d', fill: 0.45, rim: 1.30 },
+  { hour: 15,   sky: '#dfe9f8', sun: '#ffe0ab', sunI: 2.50, hemi: 1.18, hemiSky: '#eef4ff', hemiGround: '#3f4a2d', fill: 0.42, rim: 1.15 },
+  { hour: 18,   sky: '#ff9a66', sun: '#ff7c3d', sunI: 1.60, hemi: 0.82, hemiSky: '#ffc08a', hemiGround: '#3a271d', fill: 0.32, rim: 0.85 },
+  { hour: 20,   sky: '#2a3350', sun: '#8293bd', sunI: 0.70, hemi: 0.42, hemiSky: '#303a58', hemiGround: '#0b101d', fill: 0.22, rim: 0.55 },
+  { hour: 24,   sky: '#1a2136', sun: '#a9b8d6', sunI: 0.45, hemi: 0.32, hemiSky: '#20263c', hemiGround: '#0a0e1a', fill: 0.16, rim: 0.30 },
+];
+
+// Sun sweeps east → west across the day, never dipping below the horizon.
+function sunPositionFor(hours) {
+  const elev = Math.sin((hours - 6) / 12 * Math.PI);
+  const sweep = -Math.cos((hours - 6) / 12 * Math.PI);
+  const height = 0.32 + 0.68 * Math.max(0, elev);
+  return [sweep * 9.8, height * 10.2, 6.6];
+}
+
+function lightingFor(hours) {
+  const h = ((hours % 24) + 24) % 24;
+  let a = DAY_KEYS[0], b = DAY_KEYS[DAY_KEYS.length - 1];
+  for (let i = 0; i < DAY_KEYS.length - 1; i++) {
+    if (h >= DAY_KEYS[i].hour && h <= DAY_KEYS[i + 1].hour) { a = DAY_KEYS[i]; b = DAY_KEYS[i + 1]; break; }
+  }
+  let t = (h - a.hour) / (b.hour - a.hour || 1);
+  t = t * t * (3 - 2 * t);
+  const lerpColor = (from, to) => new THREE.Color(from).lerp(new THREE.Color(to), t);
+  return {
+    sky: lerpColor(a.sky, b.sky),
+    sun: lerpColor(a.sun, b.sun),
+    sunI: mix(a.sunI, b.sunI, t),
+    hemi: mix(a.hemi, b.hemi, t),
+    hemiSky: lerpColor(a.hemiSky, b.hemiSky),
+    hemiGround: lerpColor(a.hemiGround, b.hemiGround),
+    fill: mix(a.fill, b.fill, t),
+    rim: mix(a.rim, b.rim, t),
+    position: sunPositionFor(h),
+  };
+}
 
 function newSeed() {
   const values = new Uint32Array(1);
@@ -456,6 +505,59 @@ function treeMesh({ key, dry }, { form, colors: shades }) {
       cluster.rotation.set(rand(), rand() * TAU, rand());
       group.add(cluster);
     }
+  } else if (form === 'acacia') {
+    const h = between(1.9, 2.7, rand), spread = between(.85, 1.12, rand);
+    branch(group, [0, 0, 0], [.05, h * .8, -.04], .1, .04, rand, ['#7a6648', '#8b7653', '#9a8260']);
+    const canopy = paint(new THREE.IcosahedronGeometry(spread, 1), colors, rand);
+    canopy.scale.set(between(1.05, 1.32, rand), between(.22, .32, rand), between(.95, 1.2, rand));
+    canopy.position.set(between(-.06, .06, rand), h * .82, between(-.06, .06, rand));
+    canopy.rotation.y = rand() * TAU;
+    group.add(canopy);
+    const tuft = paint(new THREE.IcosahedronGeometry(spread * .42, 0), colors, rand);
+    tuft.scale.y = between(.5, .7, rand);
+    tuft.position.set(between(-.04, .04, rand), h * .96, between(-.04, .04, rand));
+    group.add(tuft);
+  } else if (form === 'baobab') {
+    const h = between(2.1, 2.8, rand);
+    const bark = ['#8a7f6b', '#9b9079', '#a89d86'];
+    branch(group, [0, 0, 0], [0, h * .68, 0], .24, .15, rand, bark);
+    const count = Math.floor(between(3, 5, rand));
+    for (let i = 0; i < count; i++) {
+      const angle = i / count * TAU + rand() * .6;
+      const reach = between(.2, .36, rand);
+      const top = [Math.cos(angle) * reach, h * (.66 + between(.08, .18, rand)), Math.sin(angle) * reach];
+      branch(group, [0, h * .64, 0], top, .09, .04, rand, bark);
+      const blob = paint(new THREE.IcosahedronGeometry(h * .18, 1), colors, rand);
+      blob.position.set(...top);
+      blob.scale.set(between(.9, 1.2, rand), between(.8, 1.1, rand), between(.9, 1.2, rand));
+      group.add(blob);
+    }
+  } else if (form === 'eucalyptus') {
+    const h = between(2.6, 3.6, rand);
+    branch(group, [0, 0, 0], [.03, h * .82, -.02], .08, .03, rand, ['#c9c4b4', '#d6d1c2', '#e0dccd']);
+    const crown = paint(new THREE.IcosahedronGeometry(h * .24, 1), colors, rand);
+    crown.position.set(between(-.05, .05, rand), h * .78, between(-.05, .05, rand));
+    crown.scale.set(between(.9, 1.15, rand), between(.7, .95, rand), between(.9, 1.15, rand));
+    group.add(crown);
+    for (let i = 0; i < 3; i++) {
+      const angle = i / 3 * TAU + rand() * TAU;
+      const clump = paint(new THREE.IcosahedronGeometry(h * .12, 0), colors, rand);
+      clump.position.set(Math.cos(angle) * h * .18, h * (.6 + between(-.05, .14, rand)), Math.sin(angle) * h * .18);
+      clump.scale.y = between(.6, .9, rand);
+      group.add(clump);
+    }
+  } else if (form === 'birch') {
+    const h = between(1.8, 2.6, rand), spread = between(.5, .7, rand);
+    branch(group, [0, 0, 0], [.02, h * .8, -.01], .06, .02, rand, ['#e8e6de', '#f2f0e8', '#dcdad2']);
+    const crown = paint(new THREE.IcosahedronGeometry(spread, 1), colors, rand);
+    crown.position.set(between(-.04, .04, rand), h * .72, between(-.04, .04, rand));
+    crown.scale.set(between(.95, 1.2, rand), between(1, 1.3, rand), between(.95, 1.2, rand));
+    crown.rotation.y = rand() * TAU;
+    group.add(crown);
+    const tip = paint(new THREE.IcosahedronGeometry(spread * .5, 0), colors, rand);
+    tip.position.set(between(-.02, .02, rand), h * .95, between(-.02, .02, rand));
+    tip.scale.y = between(.8, 1.1, rand);
+    group.add(tip);
   } else {
     const h = between(1.45, 2.53, rand), spread = between(.80, 1.14, rand);
     branch(group, [0, 0, 0], [0, h * .78, 0], .095, .024, rand);
@@ -547,6 +649,50 @@ function animalMesh({ form }) {
         part(orange, [side * (z > 0 ? .25 : .35) + spread * .043, .025, z + (1 - Math.abs(spread)) * .041], [.035, .025, .07]).rotation.y = spread * .36;
       }
     }
+  } else if (form === 'elephant') {
+    const grey = ['#8f8f95', '#9b9ba0', '#a7a7ac', '#85858b'];
+    const light = ['#b6b6ba', '#c3c3c7'];
+    const tusk = ['#f2ecdc', '#e6e0cf'];
+    part(grey, [0, .34, 0], [.38, .32, .52]);
+    part(grey, [0, .52, .30], [.22, .20, .19]);
+    part(grey, [0, .30, -.36], [.16, .18, .12]);
+    for (const side of [-1, 1]) {
+      part(grey, [side * .30, .46, .02], [.14, .18, .03]).rotation.z = -side * .08;
+      part(light, [side * .30, .46, .02], [.09, .12, .02]).rotation.z = -side * .08;
+      part(grey, [side * .17, .14, .14], [.09, .17, .09]);
+      part(grey, [side * .15, .14, -.18], [.09, .17, .09]);
+    }
+    branch(group, [0, .46, .44], [0, .22, .80], .05, .022, rand, grey);
+    for (const side of [-1, 1]) part(tusk, [side * .06, .42, .44], [.02, .035, .10], 0);
+    for (const side of [-1, 1]) part(black, [side * .09, .56, .46], [.013, .013, .013], 0);
+    part(grey, [0, .42, -.52], [.03, .06, .02], 0);
+  } else if (form === 'kangaroo') {
+    const fur = ['#b0895a', '#c0986a', '#cfa878', '#a07c50'];
+    const cream = ['#e2d2b6', '#e9dcc4'];
+    part(fur, [0, .40, -.06], [.24, .34, .30]);
+    part(fur, [0, .62, .06], [.16, .18, .16]);
+    part(cream, [0, .32, -.26], [.13, .16, .12]);
+    for (const side of [-1, 1]) {
+      part(fur, [side * .14, .18, -.06], [.10, .22, .12]);
+      branch(group, [side * .14, .30, -.06], [side * .13, .05, .10], .05, .02, rand, fur);
+      part(fur, [side * .13, .03, .14], [.06, .03, .16], 0);
+      part(fur, [side * .16, .48, .18], [.05, .10, .04]);
+      part(fur, [side * .14, .68, .02], [.035, .10, .03]).rotation.z = -side * .1;
+    }
+    branch(group, [0, .34, -.32], [0, .16, -.72], .07, .015, rand, fur);
+    for (const side of [-1, 1]) part(black, [side * .06, .64, .20], [.011, .011, .011], 0);
+  } else if (form === 'polar-bear') {
+    const fur = ['#f2f0ea', '#e7e5dd', '#fbfaf5', '#dddcd3'];
+    part(fur, [0, .32, 0], [.34, .28, .52]);
+    part(fur, [0, .48, .30], [.20, .18, .18]);
+    part(fur, [0, .28, -.40], [.16, .16, .12]);
+    for (const side of [-1, 1]) {
+      part(fur, [side * .18, .13, .14], [.09, .15, .10]);
+      part(fur, [side * .16, .13, -.20], [.10, .15, .10]);
+      part(fur, [side * .14, .56, .20], [.04, .05, .03], 0).rotation.z = -side * .15;
+    }
+    for (const side of [-1, 1]) part(black, [side * .07, .50, .44], [.011, .011, .011], 0);
+    part(black, [0, .44, .50], [.03, .02, .03], 0);
   }
 
   // Keep the same overall size as the original rabbit without stretching silhouettes.
@@ -626,9 +772,9 @@ export function createForest(container) {
   controls.maxPolarAngle = 1.37;
   controls.update();
 
-  scene.add(new THREE.HemisphereLight('#fff4dc', '#3f4a2d', 1.2));
+  const hemi = new THREE.HemisphereLight('#fff4dc', '#3f4a2d', 1.2);
+  scene.add(hemi);
   const sun = new THREE.DirectionalLight('#ffe9bd', 2.9);
-  sun.position.set(-5.0, 9.2, 5.2);
   sun.castShadow = true;
   sun.shadow.mapSize.set(2048, 2048);
   Object.assign(sun.shadow.camera, { left: -8, right: 8, top: 8, bottom: -8, near: .5, far: 24 });
@@ -642,6 +788,7 @@ export function createForest(container) {
   const rim = new THREE.DirectionalLight('#fff6e8', 1.35);
   rim.position.set(-6.5, 4.5, -7.5);
   scene.add(rim);
+  scene.background = new THREE.Color('#eaf4ff');
 
   let seed = groveSeed();
   let shape = islandShape(random(seed));
@@ -671,6 +818,27 @@ export function createForest(container) {
   shadow.rotation.x = -Math.PI / 2;
   shadow.position.set(.36, -1.65, .27);
   scene.add(shadow);
+
+  const sunBase = new THREE.Vector3();
+  function applyLighting(hours, scale) {
+    const light = lightingFor(hours);
+    hemi.color.copy(light.hemiSky);
+    hemi.groundColor.copy(light.hemiGround);
+    hemi.intensity = light.hemi;
+    sun.color.copy(light.sun);
+    sun.intensity = light.sunI;
+    fill.intensity = light.fill;
+    rim.intensity = light.rim;
+    scene.background.copy(light.sky);
+    sunBase.fromArray(light.position);
+    sun.position.copy(sunBase).multiplyScalar(scale);
+  }
+  applyLighting(hoursNow(), landScale);
+  const lightingTimer = setInterval(() => {
+    applyLighting(hoursNow(), landScale);
+    dirty = true;
+    request();
+  }, 30_000);
 
   const planted = new Map();
   let lastTrees = [];
@@ -760,7 +928,7 @@ export function createForest(container) {
         placeAnimal();
         shadow.scale.set(landScale, landScale, 1);
         shadow.position.set(.36 * landScale, -1.65, .27 * landScale);
-        sun.position.set(-5.0 * landScale, 9.2 * landScale, 5.2 * landScale);
+        applyLighting(hoursNow(), landScale);
         const range = 8 * landScale;
         Object.assign(sun.shadow.camera, { left: -range, right: range, top: range, bottom: -range, far: 24 * landScale });
         sun.shadow.camera.updateProjectionMatrix();

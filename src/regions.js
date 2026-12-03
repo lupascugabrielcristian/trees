@@ -37,6 +37,33 @@ export const REGIONS = {
       repeat: { name: 'Cecropia', icon: 'fan', form: 'cecropia', colors: ['#4b7253', '#618d65', '#75a476', '#8aaf80', '#a0ba8f'] },
     },
   },
+  africa: {
+    label: 'Africa',
+    animal: { name: 'African elephant', form: 'elephant', turn: 0 },
+    trees: {
+      daily: { name: 'Acacia', icon: 'acacia', form: 'acacia', colors: ['#7d8f63', '#8b9c70', '#98a87d', '#a4b389', '#70835a'] },
+      goal: { name: 'Baobab', icon: 'baobab', form: 'baobab', colors: ['#6f8a5e', '#7d9868', '#8ba576', '#9ab385', '#637e52'] },
+      repeat: { name: 'Fever tree', icon: 'oak', form: 'oak', colors: ['#9aa14a', '#a9af57', '#b8bd64', '#c6ca71', '#8a9140'] },
+    },
+  },
+  australia: {
+    label: 'Australia',
+    animal: { name: 'red kangaroo', form: 'kangaroo', turn: 0 },
+    trees: {
+      daily: { name: 'Eucalyptus', icon: 'eucalyptus', form: 'eucalyptus', colors: ['#7d8f85', '#8b9c93', '#99a9a0', '#a7b6ae', '#71847a'] },
+      goal: { name: 'Golden wattle', icon: 'acacia', form: 'acacia', colors: ['#a8923f', '#b9a34a', '#c9b456', '#d8c462', '#98853a'] },
+      repeat: { name: 'Bottlebrush', icon: 'oak', form: 'oak', colors: ['#9c4a3e', '#ad5648', '#bd6353', '#cc705f', '#8a3f35'] },
+    },
+  },
+  arctic: {
+    label: 'Arctic',
+    animal: { name: 'polar bear', form: 'polar-bear', turn: 0 },
+    trees: {
+      daily: { name: 'Siberian spruce', icon: 'pine', form: 'redcedar', colors: ['#1f3d35', '#2b4c41', '#35584b', '#41695a', '#4f7c68'] },
+      goal: { name: 'Arctic birch', icon: 'birch', form: 'birch', colors: ['#a8b04a', '#b9bf59', '#c9ce68', '#d8dc78', '#98a040'] },
+      repeat: { name: 'Arctic willow', icon: 'oak', form: 'willow', colors: ['#a7b8a0', '#b4c4ad', '#c1d0ba', '#cddbc7', '#98aa90'] },
+    },
+  },
 };
 
 export const isRegion = id => typeof id === 'string' && Object.hasOwn(REGIONS, id);
