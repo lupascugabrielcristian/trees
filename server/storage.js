@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DEFAULT_REGION, isRegion } from '../src/regions.js';
 
-const file = fileURLToPath(new URL('../grove.db', import.meta.url));
+const defaultFile = fileURLToPath(new URL('../grove.db', import.meta.url));
 const applicationId = 0x47524f56;
 const limit = 12 * 1024 * 1024;
 const date = value => typeof value === 'string' && /^\d{4}-\d\d-\d\d$/.test(value) && Number.isFinite(Date.parse(value)) && new Date(value).toISOString().startsWith(value);
@@ -23,20 +23,32 @@ function validate(tasks) {
   });
 }
 
-function open() {
-  const db = new DatabaseSync(file);
-  db.exec(`
-    PRAGMA application_id = ${applicationId};
-    PRAGMA user_version = 2;
-    CREATE TABLE IF NOT EXISTS grove_meta (id INTEGER PRIMARY KEY CHECK (id = 1));
-    CREATE TABLE IF NOT EXISTS grove_settings (id INTEGER PRIMARY KEY CHECK (id = 1), region TEXT NOT NULL);
-    CREATE TABLE IF NOT EXISTS tasks (
-      position INTEGER PRIMARY KEY, id TEXT NOT NULL UNIQUE, name TEXT NOT NULL,
-      type TEXT NOT NULL, start_date TEXT NOT NULL, end_date TEXT, target_days INTEGER,
-      marks TEXT NOT NULL, spot INTEGER, spots TEXT, example INTEGER NOT NULL
-    );
-  `);
-  return db;
+function open(file) {
+  let db;
+  try {
+    db = new DatabaseSync(file);
+    db.exec(`
+      BEGIN;
+      CREATE TABLE IF NOT EXISTS grove_meta (id INTEGER PRIMARY KEY CHECK (id = 1));
+      CREATE TABLE IF NOT EXISTS grove_settings (id INTEGER PRIMARY KEY CHECK (id = 1), region TEXT NOT NULL);
+      CREATE TABLE IF NOT EXISTS tasks (
+        position INTEGER PRIMARY KEY, id TEXT NOT NULL UNIQUE, name TEXT NOT NULL,
+        type TEXT NOT NULL, start_date TEXT NOT NULL, end_date TEXT, target_days INTEGER,
+        marks TEXT NOT NULL, spot INTEGER, spots TEXT, example INTEGER NOT NULL
+      );
+    `);
+    if (db.prepare('PRAGMA application_id').get().application_id !== applicationId) db.exec(`PRAGMA application_id = ${applicationId}`);
+    if (db.prepare('PRAGMA user_version').get().user_version !== 2) db.exec('PRAGMA user_version = 2');
+    db.exec('COMMIT');
+    return db;
+  } catch (error) {
+    db?.close();
+    // SQLite's primary result codes for SQLITE_CORRUPT and SQLITE_NOTADB.
+    if (error.code === 'ERR_SQLITE_ERROR' && [11, 26].includes(error.errcode & 0xff)) {
+      throw new Error(`The Grove database at "${file}" is damaged or is not a SQLite database. Back up this file before replacing it with a known-good Grove backup.`, { cause: error });
+    }
+    throw error;
+  }
 }
 
 function read(db) {
@@ -100,7 +112,7 @@ async function body(req) {
   return Buffer.concat(parts);
 }
 
-function createMiddleware(db) {
+function createMiddleware(db, file) {
   return async (req, res, next) => {
     const url = req.url?.split('?')[0];
     if (!['/api/grove', '/api/grove/export', '/api/grove/import', '/api/grove/settings'].includes(url)) return next();
@@ -139,10 +151,10 @@ function createMiddleware(db) {
   };
 }
 
-export function groveStorage() {
+export function groveStorage(file = defaultFile) {
   const attach = server => {
-    const db = open();
-    server.middlewares.use(createMiddleware(db));
+    const db = open(file);
+    server.middlewares.use(createMiddleware(db, file));
     server.httpServer?.once('close', () => db.close());
   };
   return { name: 'grove-storage', configureServer: attach, configurePreviewServer: attach };

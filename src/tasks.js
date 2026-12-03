@@ -45,8 +45,11 @@ export function tasksForDay(tasks, day, today) {
   return { open, complete };
 }
 
-export function treesFor(tasks) {
+export function treesFor(tasks, today) {
   return tasks.flatMap(task => {
+    if (task.type === 'daily' && task.start < today && !task.marks.includes(task.start)) {
+      return [{ key: `${task.id}:${task.start}`, type: task.type, progress: 1, dry: true, spot: task.spots?.[0] }];
+    }
     if (!task.marks.length) return [];
     if (task.type === 'goal') return [{ key: task.id, type: task.type, progress: Math.min(1, task.marks.length / task.target), spot: task.spot }];
     return task.marks.map((day, index) => ({ key: `${task.id}:${day}`, type: task.type, progress: 1, spot: task.spots?.[index] }));

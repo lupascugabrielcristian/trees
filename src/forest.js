@@ -338,10 +338,35 @@ function radialLeaves(group, [x, y, z], length, count, colors, rand, palm) {
   group.add(leaves);
 }
 
-function treeMesh({ key }, { form, colors: shades }) {
+function treeMesh({ key, dry }, { form, colors: shades }) {
   const rand = random(hash(key));
   const group = new THREE.Group();
   group.rotation.y = rand() * TAU;
+  if (dry) {
+    const bark = ['#69533d', '#796149', '#887057', '#978168'];
+    const h = between(1.85, 2.65, rand);
+    const leanX = between(-.16, .16, rand), leanZ = between(-.1, .1, rand);
+    const trunk = fraction => [leanX * fraction, h * fraction, leanZ * fraction];
+    branch(group, [0, 0, 0], trunk(.55), .14, .085, rand, bark);
+    branch(group, trunk(.55), trunk(1), .085, .015, rand, bark);
+    for (let i = 0; i < 6; i++) {
+      const fraction = .34 + i * .105;
+      const from = trunk(fraction);
+      const angle = i * 2.399963229728653 + between(-.25, .25, rand);
+      const reach = h * (.31 - i * .026) * between(.85, 1.15, rand);
+      const rise = h * (.19 - i * .012);
+      const to = [from[0] + Math.cos(angle) * reach, from[1] + rise, from[2] + Math.sin(angle) * reach];
+      branch(group, from, to, .055 * (1 - i * .09), .012, rand, bark);
+      for (const side of [-1, 1]) {
+        const root = from.map((value, axis) => value + (to[axis] - value) * .62);
+        const twigAngle = angle + side * between(.55, .95, rand);
+        const twigReach = reach * .48;
+        const tip = [root[0] + Math.cos(twigAngle) * twigReach, root[1] + rise * .55, root[2] + Math.sin(twigAngle) * twigReach];
+        branch(group, root, tip, .018, .003, rand, bark);
+      }
+    }
+    return group;
+  }
   const tint = new THREE.Color();
   const hue = between(-.018, .022, rand), lightness = between(-.043, .043, rand);
   const colors = shades.map(color => tint.set(color).offsetHSL(hue, 0, lightness).getHex());
@@ -737,7 +762,7 @@ export function createForest(container) {
         const size = spec.type === 'goal' ? .49 + .65 * Math.pow(spec.progress, .78) : 1;
         let tree = planted.get(spec.key);
         const profile = species[spec.type];
-        if (tree && tree.userData.profile !== profile) {
+        if (tree && (tree.userData.profile !== profile || tree.userData.dry !== Boolean(spec.dry))) {
           tree.removeFromParent();
           tree.traverse(child => child.geometry?.dispose());
           tree = undefined;
@@ -746,6 +771,7 @@ export function createForest(container) {
           tree = treeMesh(spec, profile);
           const variation = random(hash(`${spec.key}:forest-character`));
           tree.userData.profile = profile;
+          tree.userData.dry = Boolean(spec.dry);
           tree.userData.variation = between(.88, 1.12, variation);
           tree.userData.wind = {
             phase: variation() * TAU,

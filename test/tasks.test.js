@@ -16,6 +16,21 @@ test('daily tasks plant one pine and undo removes it', () => {
   assert.equal(treesFor([task]).length, 0);
 });
 
+test('unfinished daily tasks from earlier days appear as dry trees', () => {
+  const task = { id: 'study', type: 'daily', start: first, marks: [], spots: [4] };
+  assert.deepEqual(treesFor([task], first), []);
+  assert.deepEqual(treesFor([task], second), [{ key: 'study:2026-12-01', type: 'daily', progress: 1, dry: true, spot: 4 }]);
+  task.marks.push(first);
+  assert.deepEqual(treesFor([task], second), [{ key: 'study:2026-12-01', type: 'daily', progress: 1, spot: 4 }]);
+});
+
+test('dry trees only apply to overdue daily tasks', () => {
+  const future = { id: 'future', type: 'daily', start: third, marks: [] };
+  const repeat = { id: 'repeat', type: 'repeat', start: first, end: third, marks: [] };
+  const goal = { id: 'goal', type: 'goal', start: first, target: 2, marks: [] };
+  assert.deepEqual(treesFor([future, repeat, goal], second), []);
+});
+
 test('goals grow the same tree and stop accepting new marks at the target', () => {
   const task = { id: 'learn', type: 'goal', start: first, target: 2, marks: [] };
   toggleMark(task, first);

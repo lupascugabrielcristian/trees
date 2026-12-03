@@ -93,7 +93,7 @@ const withArticle = name => `${/^[aeiou]/i.test(name) ? 'an' : 'a'} ${name}`;
 
 function taskDescription(type) {
   const name = treeFor(type).name;
-  if (type === 'daily') return `A one-off task that plants ${withArticle(name)} when finished.`;
+  if (type === 'daily') return `A one-off task that plants ${withArticle(name)} when finished. If left undone, a dry tree appears after its day passes.`;
   if (type === 'goal') return `Work on it over several days. Your ${name} grows with each day of progress.`;
   return `A daily habit for a set time. Each completed day plants ${withArticle(name)}.`;
 }
@@ -258,7 +258,7 @@ function renderSpecies() {
 }
 
 function render(animate = true) {
-  const trees = treesFor(tasks);
+  const trees = treesFor(tasks, now);
   const streak = streakFor(tasks, now);
   const goals = tasks.filter(task => task.type === 'goal' && task.marks.length >= task.target).length;
   renderTasks();

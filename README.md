@@ -19,7 +19,7 @@ Open [http://localhost:5173](http://localhost:5173), or use the URL printed in y
 
 | Task type | What happens in the forest |
 | --- | --- |
-| **Daily task** | Finish a one-off task to plant a tree. |
+| **Daily task** | Finish a one-off task to plant a tree. If its day passes unfinished, a dry tree appears instead; completing it later restores the healthy tree. |
 | **Goal** | Set a target number of days. The first day of progress plants a tree, and each later day grows that same tree until the goal is complete. |
 | **Repeat** | Pick a start and end date. Each completed day plants a new tree. |
 
@@ -34,6 +34,8 @@ Grove saves your tasks, progress, and geographic area in `grove.db` at the proje
 - **Database → Download .db** exports a SQLite backup.
 - **Database → Load database** restores a Grove backup. It replaces the current grove after you confirm, so download a backup first if you want to keep both.
 
+If startup reports that `grove.db` is damaged, stop the server and copy the damaged file somewhere safe before replacing it with a known-good Grove backup. Git treats `grove.db` as binary: if both branches changed it, keep a backup of each version and choose one for the merge rather than combining their contents.
+
 Grove is meant to run locally. It does not have user accounts or authentication, so don’t expose it to the public internet.
 
 ## Development
@@ -43,7 +45,7 @@ The interface uses vanilla JavaScript and CSS, the forest uses Three.js, and Vit
 | Command | Purpose |
 | --- | --- |
 | `npm run dev` | Start the local development server. |
-| `npm test` | Run the task-model tests. |
+| `npm test` | Run the task-model and database startup tests. |
 | `npm run build` | Build the frontend into `dist/`. |
 | `npm run preview` | Serve the built app locally with the SQLite API. Run the build first. |
 
