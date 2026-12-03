@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { dayGap, inDay, isComplete, shiftDay, streakFor, toggleMark, treesFor } from '../src/tasks.js';
+import { dayGap, inDay, isComplete, shiftDay, streakFor, tasksForDay, toggleMark, treesFor } from '../src/tasks.js';
 
 const first = '2026-12-01';
 const second = shiftDay(first, 1);
@@ -36,4 +36,24 @@ test('repeat tasks plant distinct trees within the inclusive schedule', () => {
   assert.equal(streakFor([task], third), 3);
   assert.equal(streakFor([task], shiftDay(third, 2)), 0);
   assert.equal(dayGap('2026-12-31', shiftDay('2026-12-31', 1)), 1);
+});
+
+test('today’s open tasks put goals first, then repeats, then daily tasks', () => {
+  const daily = { id: 'daily', type: 'daily', start: second, marks: [] };
+  const repeat = { id: 'repeat', type: 'repeat', start: first, end: third, marks: [first] };
+  const goal = { id: 'goal', type: 'goal', start: first, target: 3, marks: [first] };
+  const nextDaily = { ...daily, id: 'next-daily' };
+  const doneDaily = { ...daily, id: 'done-daily', marks: [second] };
+  const doneGoal = { ...goal, id: 'done-goal', marks: [second] };
+  const offDay = { ...daily, id: 'off-day', start: third };
+  const tasks = [daily, doneDaily, repeat, nextDaily, goal, doneGoal, offDay];
+
+  assert.deepEqual(tasksForDay(tasks, second, second), {
+    open: [goal, repeat, daily, nextDaily],
+    complete: [doneDaily, doneGoal],
+  });
+  assert.deepEqual(tasksForDay(tasks, second, third), {
+    open: [daily, repeat, nextDaily, goal],
+    complete: [doneDaily, doneGoal],
+  });
 });

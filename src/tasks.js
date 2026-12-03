@@ -32,6 +32,19 @@ export function inDay(task, day) {
   return task.start <= day && (task.marks.includes(day) || task.marks.filter(mark => mark < day).length < task.target);
 }
 
+const taskPriority = { goal: 0, repeat: 1, daily: 2 };
+
+export function tasksForDay(tasks, day, today) {
+  const open = [];
+  const complete = [];
+  for (const task of tasks) {
+    if (!inDay(task, day)) continue;
+    (isComplete(task, day) ? complete : open).push(task);
+  }
+  if (day === today) open.sort((a, b) => taskPriority[a.type] - taskPriority[b.type]);
+  return { open, complete };
+}
+
 export function treesFor(tasks) {
   return tasks.flatMap(task => {
     if (!task.marks.length) return [];

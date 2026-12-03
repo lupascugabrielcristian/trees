@@ -4,7 +4,7 @@ import './style.css';
 import { createForest } from './forest.js';
 import { readGrove, writeGrove, writeRegion, importGrove, downloadGrove } from './database.js';
 import { DEFAULT_REGION, REGIONS, isRegion, regionFor } from './regions.js';
-import { TYPES, dateKey, dateOf, shiftDay, dayGap, inDay, isComplete, treesFor, streakFor, loadTasks, saveTasks, toggleMark } from './tasks.js';
+import { TYPES, dateKey, dateOf, shiftDay, dayGap, inDay, isComplete, tasksForDay, treesFor, streakFor, loadTasks, saveTasks, toggleMark } from './tasks.js';
 
 const paths = {
   sprout: '<path d="M12 21v-8m0 3C6 16 3 13 3 7c6 0 9 3 9 9Zm0-3c0-6 3-9 9-9 0 6-3 9-9 9Z"/>',
@@ -77,7 +77,7 @@ try {
   tasks ??= loadTasks(now);
   databaseError = 'SQLite is unavailable. Changes are kept in this browser until they can be saved.';
 }
-let completedOpen = true;
+let completedOpen = false;
 let modalType = 'daily';
 let editing = null;
 let confirmHandler = null;
@@ -213,16 +213,17 @@ const taskBody = document.querySelector('#task-body');
 
 let renderedDay;
 function renderTasks() {
-  const listPositions = renderedDay === selectedDay ? Array.from(taskBody.querySelectorAll('.task-list'), list => [list.id, list.scrollTop]) : [];
+  const sameDay = renderedDay === selectedDay;
+  const listPositions = sameDay ? Array.from(taskBody.querySelectorAll('.task-list'), list => [list.id, list.scrollTop]) : [];
+  const { open, complete } = tasksForDay(tasks, selectedDay, now);
+  if (!sameDay || !complete.length) completedOpen = false;
   renderedDay = selectedDay;
-  const dayTasks = tasks.filter(task => inDay(task, selectedDay));
-  const complete = dayTasks.filter(task => isComplete(task, selectedDay));
-  const open = dayTasks.filter(task => !isComplete(task, selectedDay));
+  const total = open.length + complete.length;
   document.querySelector('#task-date').innerHTML = `${icon('calendar', 15)} <span>${shortDate.format(dateOf(selectedDay))}</span>${selectedDay !== now ? '<button type="button" class="back-today" id="back-today">Today</button>' : ''}`;
   document.querySelector('#tasks-title').textContent = selectedDay === now ? 'Today’s tasks' : 'Daily tasks';
-  const percent = dayTasks.length ? Math.round(complete.length / dayTasks.length * 100) : 0;
-  document.querySelector('#day-progress').innerHTML = `<div class="progress-copy"><span>${complete.length} of ${dayTasks.length} complete</span><strong>${percent}%</strong></div><div class="progress-track" role="progressbar" aria-label="Daily tasks completed" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${percent}"><span style="width:${percent}%"></span></div>`;
-  taskBody.innerHTML = dayTasks.length ? `
+  const percent = total ? Math.round(complete.length / total * 100) : 0;
+  document.querySelector('#day-progress').innerHTML = `<div class="progress-copy"><span>${complete.length} of ${total} complete</span><strong>${percent}%</strong></div><div class="progress-track" role="progressbar" aria-label="Daily tasks completed" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${percent}"><span style="width:${percent}%"></span></div>`;
+  taskBody.innerHTML = total ? `
     ${open.length ? `<ul class="task-list task-list-open" id="open-list" aria-label="Open tasks">${open.map(taskRow).join('')}</ul>` : '<p class="all-done">All done for this day.</p>'}
     ${complete.length ? `<button class="completed-heading" type="button" id="toggle-completed" aria-expanded="${completedOpen}"${completedOpen ? ' aria-controls="completed-list"' : ''}><span>COMPLETED <b>${complete.length}</b></span><i></i>${icon('down', 14)}</button>${completedOpen ? `<ul class="task-list task-list-completed" id="completed-list" aria-label="Completed tasks">${complete.map(taskRow).join('')}</ul>` : ''}` : ''}`
     : `<div class="empty-tasks"><span>${icon('sprout', 27)}</span><strong>A little room to grow.</strong><p>No tasks are scheduled for this day.</p><button class="secondary-button" type="button" data-add>${icon('plus', 15)} New task</button></div>`;
@@ -330,7 +331,6 @@ function openConfirm(title, message, callback) {
 
 function changeDay(day) {
   selectedDay = day;
-  completedOpen = true;
   renderTasks();
 }
 
@@ -429,10 +429,10 @@ document.addEventListener('click', event => {
     if (!task || selectedDay > now) return;
     const wasDone = task.marks.includes(selectedDay);
     const alreadyPlanted = task.marks.length > 0;
-    if (!wasDone) completedOpen = true;
     toggleMark(task, selectedDay);
     persist();
-    taskBody.querySelector(`[data-mark="${task.id}"]`)?.focus({ preventScroll: true });
+    const focusTarget = taskBody.querySelector(`[data-mark="${task.id}"]`) ?? taskBody.querySelector('#open-list [data-mark]:not(:disabled), #toggle-completed');
+    focusTarget?.focus({ preventScroll: true });
     const { name, icon: speciesIcon } = treeFor(task.type);
     const planted = withArticle(name);
     showToast(wasDone ? 'Completion undone.' : task.type === 'goal' && alreadyPlanted ? (task.marks.length === task.target ? `Goal complete! Your ${name} is fully grown.` : `Day logged. Your ${name} grew a little!`) : `${planted[0].toUpperCase()}${planted.slice(1)} was planted in your grove.`, speciesIcon);
@@ -503,7 +503,7 @@ databaseFile.addEventListener('change', () => {
       unsynced(false);
       databaseError = '';
       selectedDay = now;
-      completedOpen = true;
+      completedOpen = false;
       render(false);
       databaseDialog.close();
       showToast('Grove loaded from SQLite.', 'database');
