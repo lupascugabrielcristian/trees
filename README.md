@@ -24,7 +24,7 @@ Open [http://localhost:5173](http://localhost:5173), or use the URL printed in y
 | **Repeat** | Pick a start and end date. Each completed day plants a new tree. |
 
 - Drag the forest to rotate it, and scroll or pinch to zoom. Use the arrows in the task panel to browse dates.
-- Change **Settings → Geographic area** to try species from Temperate Europe, the Pacific Northwest, East Asia, or the Tropical Americas. The trees change species without moving or losing progress.
+- Change **Settings → Geographic area** to try species from Temperate Europe, the Pacific Northwest, East Asia, or the Tropical Americas. The trees change species without moving or losing progress, and the animal on the path changes too.
 - To remove the starter tasks and their trees, choose **How it works → Clear example tasks**.
 
 ## Storage and backups
