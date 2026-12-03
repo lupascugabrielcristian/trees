@@ -1,16 +1,50 @@
 # Grove
 
-Grove is a simple daily task manager with an interactive Three.js forest.
+Grove is a local, single-user daily task manager that turns your progress into an interactive 3D forest. Trees stay in the grove across days, and the island and its winding path expand as you plant more.
+
+## Getting started
+
+You’ll need **Node.js 24** (recommended) or **Node.js 22.13 or later** with npm. Grove uses Node’s built-in SQLite module, so you don’t need to install a separate database server.
+
+From the project folder, run:
 
 ```sh
-npm install
+npm ci
 npm run dev
 ```
 
-Requires Node.js 22.13 or newer for its built-in SQLite module. Open the local URL printed by Vite. Run `npm run build` followed by `npm run preview` to try the production build locally with the same database. Run `npm test` to check the task model.
+Open [http://localhost:5173](http://localhost:5173), or use the URL printed in your terminal if Vite picks a different port. Press `Ctrl+C` in the terminal to stop the server. On Windows PowerShell, use `npm.cmd` instead of `npm` if script execution is blocked.
 
-- **Daily task:** Finish a one-off task to plant a pine.
-- **Goal:** Log one day of progress at a time. An oak appears on the first day and grows until the goal is complete.
-- **Repeat:** Pick a start and end date. Each day you complete plants a cypress.
+## Using Grove
 
-Use the arrows in the task panel to browse dates, and drag the forest to rotate it. The island and its path expand as the forest grows. Tasks and progress are saved in `grove.db` in the project root. Use **Database → Download .db** to back it up or **Database → Load database** to replace the current grove with a backup from Grove. This is a local, single-user app; don’t expose the server publicly. To remove the starter tasks, choose **How it works → Clear example tasks**.
+| Task type | What happens in the forest |
+| --- | --- |
+| **Daily task** | Finish a one-off task to plant a tree. |
+| **Goal** | Set a target number of days. The first day of progress plants a tree, and each later day grows that same tree until the goal is complete. |
+| **Repeat** | Pick a start and end date. Each completed day plants a new tree. |
+
+- Drag the forest to rotate it, and scroll or pinch to zoom. Use the arrows in the task panel to browse dates.
+- Change **Settings → Geographic area** to try species from Temperate Europe, the Pacific Northwest, East Asia, or the Tropical Americas. The trees change species without moving or losing progress.
+- To remove the starter tasks and their trees, choose **How it works → Clear example tasks**.
+
+## Storage and backups
+
+Grove saves your tasks, progress, and geographic area in `grove.db` at the project root. No account is required.
+
+- **Database → Download .db** exports a SQLite backup.
+- **Database → Load database** restores a Grove backup. It replaces the current grove after you confirm, so download a backup first if you want to keep both.
+
+Grove is meant to run locally. It does not have user accounts or authentication, so don’t expose it to the public internet.
+
+## Development
+
+The interface uses vanilla JavaScript and CSS, the forest uses Three.js, and Vite serves the app and its local SQLite API.
+
+| Command | Purpose |
+| --- | --- |
+| `npm run dev` | Start the local development server. |
+| `npm test` | Run the task-model tests. |
+| `npm run build` | Build the frontend into `dist/`. |
+| `npm run preview` | Serve the built app locally with the SQLite API. Run the build first. |
+
+Use `npm run preview` rather than opening `dist/index.html` directly if you want SQLite saving and backups to work.
