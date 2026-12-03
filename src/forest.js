@@ -442,6 +442,92 @@ function treeMesh({ key }, { form, colors: shades }) {
   return group;
 }
 
+function animalMesh({ form }) {
+  const group = new THREE.Group();
+  const rand = random(hash(`grove-${form}`));
+  const part = (colors, position, scale, detail = 1) => {
+    const mesh = paint(new THREE.IcosahedronGeometry(1, detail), colors, rand);
+    mesh.position.set(...position);
+    mesh.scale.set(...scale);
+    group.add(mesh);
+    return mesh;
+  };
+
+  // All models face local +Z. Each species has its own silhouette.
+  const white = ['#f6f1e3', '#e0ddd0'];
+  const black = ['#29282e', '#3a3840'];
+  if (form === 'rabbit') {
+    const fur = ['#d8c9ae', '#e1d3bb', '#e8dcc8', '#d0bea2'];
+    const cream = ['#f1e6d4', '#e9dcc8'];
+    const pink = ['#c9928c', '#d8a7a0'];
+    part(fur, [0, .24, -.04], [.23, .23, .30]);
+    part(fur, [0, .42, .20], [.18, .18, .17]);
+    for (const side of [-1, 1]) {
+      part(fur, [side * .105, .68, .16], [.065, .25, .055]).rotation.z = -side * .14;
+      part(pink, [side * .105, .69, .208], [.032, .17, .012]).rotation.z = -side * .14;
+      part(fur, [side * .15, .085, -.06], [.105, .085, .15]);
+      part(cream, [side * .085, .06, .22], [.06, .055, .10]);
+      part(['#493c35'], [side * .105, .46, .328], [.021, .025, .015], 0);
+    }
+    part(cream, [0, .37, .34], [.10, .065, .055]);
+    part(pink, [0, .40, .39], [.026, .019, .015], 0);
+    part(cream, [0, .24, -.34], [.095, .095, .09]);
+  } else if (form === 'skunk') {
+    part(black, [0, .24, -.03], [.22, .20, .33]);
+    part(black, [0, .23, .25], [.15, .14, .17]);
+    part(black, [0, .18, .39], [.075, .065, .09]);
+    part(white, [0, .33, .30], [.033, .048, .105]);
+    part(black, [0, .52, -.37], [.14, .37, .16]).rotation.x = -.35;
+    part(white, [0, .63, -.32], [.085, .25, .093]).rotation.x = -.35;
+    for (const side of [-1, 1]) {
+      part(white, [side * .104, .395, -.045], [.055, .054, .29]);
+      part(black, [side * .105, .34, .23], [.052, .06, .042]);
+      part(white, [side * .106, .26, .364], [.017, .017, .012], 0);
+      for (const z of [-.20, .16]) part(black, [side * .14, .09, z], [.066, .09, .08]);
+    }
+  } else if (form === 'crane') {
+    part(white, [0, .43, -.07], [.14, .125, .24]);
+    for (const side of [-1, 1]) {
+      part(white, [side * .093, .46, -.10], [.068, .083, .19]).rotation.x = .12;
+      part(black, [side * .081, .42, -.245], [.069, .068, .12]).rotation.x = .22;
+      const x = side * .051;
+      branch(group, [x, .025, -.08], [x, .39, -.035], .015, .021, rand, black);
+      part(black, [x, .019, -.033], [.026, .019, .076]);
+    }
+    branch(group, [0, .45, .08], [0, .66, .16], .064, .038, rand, black);
+    branch(group, [0, .66, .16], [0, .81, .13], .04, .042, rand, black);
+    part(white, [0, .82, .155], [.072, .061, .085]);
+    part(['#c33e37'], [0, .868, .163], [.047, .027, .055]);
+    branch(group, [0, .805, .217], [0, .79, .375], .033, .002, rand, ['#8e8055', '#a99664']);
+    for (const side of [-1, 1]) part(black, [side * .06, .832, .195], [.013, .013, .013], 0);
+  } else if (form === 'frog') {
+    const green = ['#499942', '#64b354', '#7bc35c'];
+    const orange = ['#e47730', '#f09636'];
+    part(['#e3edaa'], [0, .19, .08], [.24, .15, .31]);
+    part(green, [0, .27, -.05], [.26, .18, .32]);
+    part(green, [0, .28, .18], [.31, .145, .19]);
+    for (const side of [-1, 1]) {
+      part(['#467aab', '#598bb8'], [side * .23, .13, -.03], [.085, .09, .18]);
+      part(green, [side * .29, .175, -.15], [.13, .095, .19]).rotation.y = side * .45;
+      part(green, [side * .21, .115, .20], [.062, .096, .085]).rotation.z = side * .45;
+      part(green, [side * .19, .388, .213], [.12, .114, .10]);
+      part(['#d34228', '#ed5631'], [side * .20, .407, .286], [.087, .085, .055]);
+      part(black, [side * .20, .408, .337], [.042, .058, .012]);
+      for (const z of [-.12, .26]) for (const spread of [-1, 0, 1]) {
+        part(orange, [side * (z > 0 ? .25 : .35) + spread * .043, .025, z + (1 - Math.abs(spread)) * .041], [.035, .025, .07]).rotation.y = spread * .36;
+      }
+    }
+  }
+
+  // Keep the same overall size as the original rabbit without stretching silhouettes.
+  const bounds = new THREE.Box3().setFromObject(group, true);
+  const { x, y, z } = bounds.getSize(new THREE.Vector3());
+  const scale = .92 / Math.max(x, y, z);
+  group.scale.setScalar(scale);
+  group.position.y = -bounds.min.y * scale;
+  return new THREE.Group().add(group);
+}
+
 function shadowTexture() {
   const canvas = document.createElement('canvas');
   canvas.width = canvas.height = 128;
@@ -491,7 +577,9 @@ export function createForest(container) {
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.09;
   renderer.domElement.setAttribute('role', 'img');
-  renderer.domElement.setAttribute('aria-label', 'Interactive 3D grove showing the trees you have grown');
+  const describeAnimal = ({ name }) => {
+    renderer.domElement.setAttribute('aria-label', `Interactive 3D grove showing the trees you have grown, with ${name}`);
+  };
   container.append(renderer.domElement);
   const scene = new THREE.Scene();
   const camera = new THREE.OrthographicCamera(-8, 8, 5, -5, .1, 10000);
@@ -531,6 +619,18 @@ export function createForest(container) {
   let landScale = 1;
   let decor = surroundings(trail, shape, seed ^ 0xC2B2AE35);
   scene.add(ground, decor);
+  let animalProfile = regionFor(DEFAULT_REGION).animal;
+  let animal = animalMesh(animalProfile);
+  scene.add(animal);
+  describeAnimal(animalProfile);
+  // Keep the animal on the camera-facing half of the path, away from its ends.
+  const [near, far] = [.22, .78].map(t => trail.getPoint(t));
+  const animalSpot = near.dot(home) > far.dot(home) ? near : far;
+  function placeAnimal() {
+    animal.position.set(animalSpot.x * landScale, animalSpot.y + .003, animalSpot.z * landScale);
+    animal.rotation.y = Math.atan2(home.x - animalSpot.x, home.z - animalSpot.z) + animalProfile.turn;
+  }
+  placeAnimal();
   const shadow = new THREE.Mesh(new THREE.PlaneGeometry(16.4, 11.8), new THREE.MeshBasicMaterial({ map: shadowTexture(), transparent: true, depthWrite: false, toneMapped: false }));
   shadow.rotation.x = -Math.PI / 2;
   shadow.position.set(.36, -1.65, .27);
@@ -601,12 +701,23 @@ export function createForest(container) {
 
   return {
     update(trees, animate = true, region = DEFAULT_REGION) {
-      const species = regionFor(region).trees;
+      const selectedRegion = regionFor(region);
+      const species = selectedRegion.trees;
+      if (selectedRegion.animal !== animalProfile) {
+        animal.removeFromParent();
+        animal.traverse(child => child.geometry?.dispose());
+        animalProfile = selectedRegion.animal;
+        animal = animalMesh(animalProfile);
+        scene.add(animal);
+        placeAnimal();
+        describeAnimal(animalProfile);
+      }
       const nextScale = Math.max(1, Math.sqrt((trees.length + 6) / 18));
       if (nextScale !== landScale) {
         camera.position.sub(controls.target).multiplyScalar(nextScale / landScale).add(controls.target);
         landScale = nextScale;
         ground.scale.set(landScale, 1, landScale);
+        placeAnimal();
         shadow.scale.set(landScale, landScale, 1);
         shadow.position.set(.36 * landScale, -1.65, .27 * landScale);
         sun.position.set(-4.6 * landScale, 9 * landScale, 4.8 * landScale);
