@@ -95,6 +95,7 @@ h1, h2, .stat-value strong { font-family: var(--serif); font-weight: 560; }
 .forest-fallback p { margin: 12px 0 3px; font-weight: 800; }
 .forest-fallback small { font-size: 12px; }
 .unavailable .stage-actions, .unavailable .stage-bottom { display: none; }
+.stage-actions #shuffle-landscape {margin-right: 8px;}
 .legend { display: flex; align-items: center; column-gap: 23px; min-height: 65px; padding: 9px 19px; border-top: 1px solid #e0e8d9; }
 .legend-title { flex: none; color: #5f705f; font-size: 9px; font-weight: 850; letter-spacing: .14em; border-right: 1px solid #e6eae1; padding-right: 20px; }
 .legend-items { display: flex; align-items: center; flex-wrap: wrap; gap: 10px 33px; }

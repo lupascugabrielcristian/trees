@@ -26,6 +26,7 @@ const paths = {
   expand: '<path d="M8 4H4v4m12-4h4v4M4 16v4h4m12-4v4h-4"/>',
   shrink: '<path d="M4 8h4V4m8 0v4h4M8 20v-4H4m12 4v-4h4"/>',
   reset: '<path d="M3 12a9 9 0 1 1 2.4 6.1M3 5v7h7"/>',
+  shuffle: '<path d="M2 18h1.4c1.3 0 2.5-.6 3.3-1.7l6.1-8.6c.8-1.1 2-1.7 3.3-1.7H22"/><path d="m18 2 4 4-4 4"/><path d="M2 6h1.9c1.5 0 2.9.9 3.6 2.2"/><path d="M22 18h-5.9c-1.3 0-2.6-.7-3.3-1.8l-.5-.8"/><path d="m18 14 4 4-4 4"/>',
   hand: '<path d="M8 13V7a1.5 1.5 0 0 1 3 0v4-6a1.5 1.5 0 0 1 3 0v6-4a1.5 1.5 0 0 1 3 0v5-2a1.5 1.5 0 0 1 3 0v5a6 6 0 0 1-6 6h-1.3a5 5 0 0 1-4-2L5 14a1.6 1.6 0 0 1 2.4-2l.6 1Z"/>',
   check: '<path d="m5 12 4 4L19 6"/>',
   more: '<circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/>',
@@ -124,7 +125,7 @@ app.innerHTML = `
       <section class="forest-card" aria-label="Your 3D forest">
         <div class="stage" id="stage">
           <div class="forest-mount" id="forest-mount"></div>
-          <div class="stage-top"><div class="stage-badge"><span></span> FOREST VIEW</div><div class="stage-actions">${iconButton('expand', 'Expand forest', 'id="expand" aria-pressed="false"')}</div></div>
+          <div class="stage-top"><div class="stage-badge"><span></span> FOREST VIEW</div><div class="stage-actions">${iconButton('shuffle', 'Shuffle landscape', 'id="shuffle-landscape"')}${iconButton('expand', 'Expand forest', 'id="expand" aria-pressed="false"')}</div></div>
           <div class="stage-bottom">
             <div class="scene-hint">${icon('hand', 15)} <span class="desktop-hint">Drag to rotate <i></i> Scroll to zoom</span><span class="touch-hint">Drag to rotate <i></i> Pinch to zoom</span></div>
             <div class="view-controls"><div class="zoom-pair">${iconButton('minus', 'Zoom out', 'id="zoom-out"')}${iconButton('plus', 'Zoom in', 'id="zoom-in"')}</div>${iconButton('reset', 'Reset view', 'id="reset-view"')}</div>
@@ -380,6 +381,7 @@ document.addEventListener('click', event => {
   else if (target.id === 'zoom-in') forest?.zoom(1);
   else if (target.id === 'zoom-out') forest?.zoom(-1);
   else if (target.id === 'reset-view') forest?.reset();
+  else if (target.id === 'shuffle-landscape') { forest?.reshuffle(); showToast('Your grove reshuffled into a new landscape.', 'reset'); }
   else if (target.id === 'expand' && forest) setExpanded(!expanded);
   else if (target.id === 'toggle-completed') {
     completedOpen = !completedOpen;

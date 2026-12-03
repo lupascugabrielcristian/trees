@@ -32,30 +32,35 @@ function random(seed) {
 const choose = (items, rand) => items[Math.floor(rand() * items.length)];
 const between = (a, b, rand) => a + (b - a) * rand();
 
+function newSeed() {
+  const values = new Uint32Array(1);
+  globalThis.crypto?.getRandomValues?.(values);
+  return (values[0] || Math.floor(Math.random() * 4294967295) + 1) >>> 0;
+}
+
 function groveSeed() {
   try {
     const saved = Number(localStorage.getItem(LANDSCAPE_KEY));
     if (Number.isInteger(saved) && saved > 0) return saved >>> 0;
-    const values = new Uint32Array(1);
-    globalThis.crypto?.getRandomValues?.(values);
-    const seed = values[0] || Math.floor(Math.random() * 4294967295) + 1;
+    const seed = newSeed();
     localStorage.setItem(LANDSCAPE_KEY, String(seed));
-    return seed >>> 0;
+    return seed;
   } catch {
-    return Math.floor(Math.random() * 4294967295) + 1;
+    return newSeed();
   }
 }
 
 function islandShape(rand) {
-  const count = Math.floor(between(24, 32, rand));
-  const phase = [rand() * TAU, rand() * TAU, rand() * TAU];
+  const count = Math.floor(between(22, 38, rand));
+  const phase = [rand() * TAU, rand() * TAU, rand() * TAU, rand() * TAU];
   const outline = Array.from({ length: count }, (_, i) => {
     const angle = i / count * TAU;
     const radius = 1
-      + Math.sin(angle * 3 + phase[0]) * .065
-      + Math.sin(angle * 5 + phase[1]) * .045
-      + Math.sin(angle * 8 + phase[2]) * .022
-      + between(-.025, .025, rand);
+      + Math.sin(angle * 3 + phase[0]) * between(.045, .09, rand)
+      + Math.sin(angle * 5 + phase[1]) * between(.03, .06, rand)
+      + Math.sin(angle * 8 + phase[2]) * between(.012, .03, rand)
+      + Math.sin(angle * 13 + phase[3]) * between(.006, .016, rand)
+      + between(-.03, .03, rand);
     return [Math.cos(angle) * radius * 5.83, Math.sin(angle) * radius * 4.15];
   });
   return {
@@ -171,11 +176,11 @@ function makePath(rand) {
   const angle = rand() * TAU;
   const cos = Math.cos(angle), sin = Math.sin(angle);
   const phase = rand() * TAU;
-  const bend = between(.13, .25, rand) * (rand() > .5 ? 1 : -1);
-  const drift = between(-.12, .12, rand);
+  const bend = between(.10, .32, rand) * (rand() > .5 ? 1 : -1);
+  const drift = between(-.18, .18, rand);
   const controls = Array.from({ length: 9 }, (_, i) => {
     const t = i / 8;
-    const u = drift * (1 - t * .6) + Math.sin(t * Math.PI * 2.15 + phase) * bend * Math.sin(Math.PI * t) + between(-.035, .035, rand);
+    const u = drift * (1 - t * .6) + Math.sin(t * Math.PI * 2.15 + phase) * bend * Math.sin(Math.PI * t) + between(-.05, .05, rand);
     const v = .94 - t * 1.88;
     const x = (u * cos - v * sin) * 5.35;
     const z = (u * sin + v * cos) * 3.80;
@@ -222,8 +227,8 @@ function surroundings(trail, shape, seed, scale = 1) {
   const grass = [];
   const clear = pathClearance(trail, scale);
   const green = ['#607b43', '#748c48', '#829a50', '#b0b978', '#c3c882'];
-  const patches = Array.from({ length: 24 }, () => [between(-5.3, 5.3, rand), between(-3.8, 3.8, rand), between(.7, 1.7, rand)]);
-  for (let i = 0; i < Math.min(5800, 390 * scale * scale); i++) {
+  const patches = Array.from({ length: Math.floor(between(20, 34, rand)) }, () => [between(-5.3, 5.3, rand), between(-3.8, 3.8, rand), between(.7, 1.7, rand)]);
+  for (let i = 0; i < Math.min(6800, 460 * scale * scale); i++) {
     const x = between(-5.75, 5.75, rand) * scale, z = between(-4.15, 4.15, rand) * scale;
     if (!shape.contains(x, z, scale, .975) || !clear(x, z, .04)) continue;
     const lushness = patches.reduce((value, [px, pz, radius]) => {
@@ -253,7 +258,7 @@ function surroundings(trail, shape, seed, scale = 1) {
     stone.rotation.set(rand() * .5, rand() * TAU, rand() * .6);
     group.add(stone);
   };
-  for (let cluster = 0; cluster < Math.floor(between(7, 13, rand)); cluster++) {
+  for (let cluster = 0; cluster < Math.floor(between(8, 16, rand)); cluster++) {
     const point = scatterPoint(rand, shape, clear, scale, .91);
     if (!point) continue;
     const [x, z] = point, size = between(.15, .3, rand);
@@ -264,7 +269,7 @@ function surroundings(trail, shape, seed, scale = 1) {
     }
   }
   rand = random(seed ^ 0x165667B1);
-  for (let cluster = 0; cluster < Math.floor(between(11, 19, rand)); cluster++) {
+  for (let cluster = 0; cluster < Math.floor(between(12, 22, rand)); cluster++) {
     const point = scatterPoint(rand, shape, clear, scale, .9);
     if (!point) continue;
     const [x, z] = point, size = between(.18, .34, rand);
@@ -281,7 +286,7 @@ function surroundings(trail, shape, seed, scale = 1) {
   }
   rand = random(seed ^ 0xD3A2646C);
   const wildflowers = [];
-  for (let patch = 0; patch < Math.floor(between(8, 15, rand)); patch++) {
+  for (let patch = 0; patch < Math.floor(between(9, 18, rand)); patch++) {
     const point = scatterPoint(rand, shape, clear, scale, .9);
     if (!point) continue;
     const [x, z] = point;
@@ -600,7 +605,7 @@ export function createForest(container) {
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFShadowMap;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.09;
+  renderer.toneMappingExposure = 1.2;
   renderer.domElement.setAttribute('role', 'img');
   const describeAnimal = ({ name }) => {
     renderer.domElement.setAttribute('aria-label', `Interactive 3D grove showing the trees you have grown, with ${name}`);
@@ -621,9 +626,9 @@ export function createForest(container) {
   controls.maxPolarAngle = 1.37;
   controls.update();
 
-  scene.add(new THREE.HemisphereLight('#f3faeb', '#8d8d60', 2.25));
-  const sun = new THREE.DirectionalLight('#fff3d7', 2.25);
-  sun.position.set(-4.6, 9, 4.8);
+  scene.add(new THREE.HemisphereLight('#fff4dc', '#3f4a2d', 1.2));
+  const sun = new THREE.DirectionalLight('#ffe9bd', 2.9);
+  sun.position.set(-5.0, 9.2, 5.2);
   sun.castShadow = true;
   sun.shadow.mapSize.set(2048, 2048);
   Object.assign(sun.shadow.camera, { left: -8, right: 8, top: 8, bottom: -8, near: .5, far: 24 });
@@ -631,14 +636,17 @@ export function createForest(container) {
   sun.shadow.bias = -.00035;
   sun.shadow.radius = 3;
   scene.add(sun);
-  const fill = new THREE.DirectionalLight('#e5f1ff', .55);
-  fill.position.set(5, 3, -4);
+  const fill = new THREE.DirectionalLight('#cfe2ff', .45);
+  fill.position.set(5, 3.2, -4.2);
   scene.add(fill);
+  const rim = new THREE.DirectionalLight('#fff6e8', 1.35);
+  rim.position.set(-6.5, 4.5, -7.5);
+  scene.add(rim);
 
-  const seed = groveSeed();
-  const shape = islandShape(random(seed));
-  const terrain = island(shape, random(seed ^ 0x9E3779B9));
-  const { path, trail } = makePath(random(seed ^ 0x85EBCA6B));
+  let seed = groveSeed();
+  let shape = islandShape(random(seed));
+  let terrain = island(shape, random(seed ^ 0x9E3779B9));
+  let { path, trail } = makePath(random(seed ^ 0x85EBCA6B));
   const ground = new THREE.Group();
   ground.add(terrain, path);
   let landScale = 1;
@@ -649,8 +657,11 @@ export function createForest(container) {
   scene.add(animal);
   describeAnimal(animalProfile);
   // Keep the animal on the camera-facing half of the path, away from its ends.
-  const [near, far] = [.22, .78].map(t => trail.getPoint(t));
-  const animalSpot = near.dot(home) > far.dot(home) ? near : far;
+  const animalSpotFor = trail => {
+    const [near, far] = [.22, .78].map(t => trail.getPoint(t));
+    return near.dot(home) > far.dot(home) ? near : far;
+  };
+  let animalSpot = animalSpotFor(trail);
   function placeAnimal() {
     animal.position.set(animalSpot.x * landScale, animalSpot.y + .003, animalSpot.z * landScale);
     animal.rotation.y = Math.atan2(home.x - animalSpot.x, home.z - animalSpot.z) + animalProfile.turn;
@@ -662,6 +673,8 @@ export function createForest(container) {
   scene.add(shadow);
 
   const planted = new Map();
+  let lastTrees = [];
+  let lastRegion = DEFAULT_REGION;
   const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
   let frame = 0, previous = 0, lastRender = 0, dirty = true;
   function request() {
@@ -724,8 +737,10 @@ export function createForest(container) {
   new ResizeObserver(resize).observe(container);
   resize();
 
-  return {
+  const api = {
     update(trees, animate = true, region = DEFAULT_REGION) {
+      lastTrees = trees;
+      lastRegion = region;
       const selectedRegion = regionFor(region);
       const species = selectedRegion.trees;
       if (selectedRegion.animal !== animalProfile) {
@@ -745,7 +760,7 @@ export function createForest(container) {
         placeAnimal();
         shadow.scale.set(landScale, landScale, 1);
         shadow.position.set(.36 * landScale, -1.65, .27 * landScale);
-        sun.position.set(-4.6 * landScale, 9 * landScale, 4.8 * landScale);
+        sun.position.set(-5.0 * landScale, 9.2 * landScale, 5.2 * landScale);
         const range = 8 * landScale;
         Object.assign(sun.shadow.camera, { left: -range, right: range, top: range, bottom: -range, far: 24 * landScale });
         sun.shadow.camera.updateProjectionMatrix();
@@ -805,5 +820,25 @@ export function createForest(container) {
       dirty = true;
       request();
     },
+    reshuffle() {
+      seed = newSeed();
+      try { localStorage.setItem(LANDSCAPE_KEY, String(seed)); } catch {}
+      const dispose = node => node.traverse(child => child.geometry?.dispose());
+      dispose(ground);
+      decor.removeFromParent();
+      dispose(decor);
+      shape = islandShape(random(seed));
+      terrain = island(shape, random(seed ^ 0x9E3779B9));
+      ({ path, trail } = makePath(random(seed ^ 0x85EBCA6B)));
+      ground.clear();
+      ground.add(terrain, path);
+      ground.scale.set(landScale, 1, landScale);
+      decor = surroundings(trail, shape, seed ^ 0xC2B2AE35, landScale);
+      scene.add(decor);
+      animalSpot = animalSpotFor(trail);
+      placeAnimal();
+      api.update(lastTrees, false, lastRegion);
+    },
   };
+  return api;
 }
