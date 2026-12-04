@@ -6,6 +6,8 @@ const TAU = Math.PI * 2;
 const home = new THREE.Vector3(10, 8.1, 13);
 const focus = new THREE.Vector3(0, 0.57, 0);
 const LANDSCAPE_KEY = 'grove-landscape-seed';
+// How quickly the animal strolls along the path, as a fraction of its length per second.
+const ANIMAL_SPEED = .02;
 // Fallback ground palette; each region supplies its own `ground` theme (see regions.js).
 const DEFAULT_GROUND = {
   grass: ['#91a755', '#8ca256', '#9aae61', '#a0b16a', '#a3b76c', '#96a95d', '#8da357', '#9eae61', '#a7b975'],
@@ -809,16 +811,21 @@ export function createForest(container) {
   let animal = animalMesh(animalProfile);
   scene.add(animal);
   describeAnimal(animalProfile);
-  // Keep the animal on the camera-facing half of the path, away from its ends.
-  const animalSpotFor = trail => {
-    const [near, far] = [.22, .78].map(t => trail.getPoint(t));
-    return near.dot(home) > far.dot(home) ? near : far;
+  // The animal strolls along the winding path, starting on the camera-facing half.
+  const animalStartT = trail => {
+    const near = trail.getPoint(.22), far = trail.getPoint(.78);
+    return near.dot(home) > far.dot(home) ? .22 : .78;
   };
-  let animalSpot = animalSpotFor(trail);
-  function placeAnimal() {
-    animal.position.set(animalSpot.x * landScale, animalSpot.y + .003, animalSpot.z * landScale);
-    animal.rotation.y = Math.atan2(home.x - animalSpot.x, home.z - animalSpot.z) + animalProfile.turn;
+  let animalT = animalStartT(trail);
+  let animalDirection = 1;
+  let animalWalk = 0;
+  function placeAnimalAt(t, direction = 1, bob = 0) {
+    const point = trail.getPoint(t);
+    animal.position.set(point.x * landScale, point.y + .003 + bob, point.z * landScale);
+    const tangent = trail.getTangent(t);
+    animal.rotation.y = Math.atan2(tangent.x * direction, tangent.z * direction);
   }
+  function placeAnimal() { placeAnimalAt(animalT, animalDirection); }
   placeAnimal();
   const shadow = new THREE.Mesh(new THREE.PlaneGeometry(16.4, 11.8), new THREE.MeshBasicMaterial({ map: shadowTexture(), transparent: true, depthWrite: false, toneMapped: false }));
   shadow.rotation.x = -Math.PI / 2;
@@ -872,7 +879,15 @@ export function createForest(container) {
     frame = 0;
     const step = Math.min(.045, (time - previous) / 1000);
     previous = time;
-    const windy = !reducedMotion.matches && planted.size > 0;
+    const reduced = reducedMotion.matches;
+    if (!reduced) {
+      animalT += animalDirection * ANIMAL_SPEED * step;
+      if (animalT >= 1) { animalT = 1; animalDirection = -1; }
+      else if (animalT <= 0) { animalT = 0; animalDirection = 1; }
+      animalWalk += ANIMAL_SPEED * step;
+      placeAnimalAt(animalT, animalDirection, Math.sin(animalWalk * TAU * 6) * .018);
+    }
+    const windy = !reduced && planted.size > 0;
     let growing = false;
     for (const [key, tree] of planted) {
       if (Math.abs(tree.scale.x - tree.userData.size) > .001) {
@@ -892,12 +907,13 @@ export function createForest(container) {
       }
     }
     const moved = controls.update();
-    if (dirty || moved || growing || (windy && time - lastRender > 1000 / 30)) {
+    const animating = !reduced;
+    if (dirty || moved || growing || (animating && time - lastRender > 1000 / 30)) {
       renderer.render(scene, camera);
       lastRender = time;
     }
     dirty = false;
-    if (moved || growing || windy) request();
+    if (moved || growing || animating) request();
   }
   controls.addEventListener('change', () => { dirty = true; request(); });
   reducedMotion.addEventListener('change', () => {
@@ -957,7 +973,9 @@ export function createForest(container) {
       }
       if (scaleChanged || groundChanged) {
         rebuildGround();
-        animalSpot = animalSpotFor(trail);
+        animalT = animalStartT(trail);
+        animalDirection = 1;
+        animalWalk = 0;
         placeAnimal();
         if (scaleChanged) resize();
       }
@@ -1016,7 +1034,9 @@ export function createForest(container) {
       try { localStorage.setItem(LANDSCAPE_KEY, String(seed)); } catch {}
       shape = islandShape(random(seed));
       rebuildGround();
-      animalSpot = animalSpotFor(trail);
+      animalT = animalStartT(trail);
+      animalDirection = 1;
+      animalWalk = 0;
       placeAnimal();
       api.update(lastTrees, false, lastRegion);
     },
