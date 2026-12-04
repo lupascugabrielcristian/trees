@@ -31,7 +31,7 @@ const paths = {
   shrink: '<path d="M4 8h4V4m8 0v4h4M8 20v-4H4m12 4v-4h4"/>',
   reset: '<path d="M3 12a9 9 0 1 1 2.4 6.1M3 5v7h7"/>',
   shuffle: '<path d="M2 18h1.4c1.3 0 2.5-.6 3.3-1.7l6.1-8.6c.8-1.1 2-1.7 3.3-1.7H22"/><path d="m18 2 4 4-4 4"/><path d="M2 6h1.9c1.5 0 2.9.9 3.6 2.2"/><path d="M22 18h-5.9c-1.3 0-2.6-.7-3.3-1.8l-.5-.8"/><path d="m18 14 4 4-4 4"/>',
-  hand: '<path d="M8 13V7a1.5 1.5 0 0 1 3 0v4-6a1.5 1.5 0 0 1 3 0v6-4a1.5 1.5 0 0 1 3 0v5-2a1.5 1.5 0 0 1 3 0v5a6 6 0 0 1-6 6h-1.3a5 5 0 0 1-4-2L5 14a1.6 1.6 0 0 1 2.4-2l.6 1Z"/>',
+  wind: '<path d="M3 8h11a2.5 2.5 0 1 0-2.4-3M2 12h17a2.5 2.5 0 1 1-2.4 3M5 16h6a2.5 2.5 0 1 1-2.4 3"/>',
   check: '<path d="m5 12 4 4L19 6"/>',
   more: '<circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/>',
   flame: '<path d="M12 22c-4.1 0-7-2.6-7-6.4 0-3.4 2.6-5.2 3.1-7.1 1 1 1.4 2 1.6 3.1 2.2-2.4 3.3-5.2 2.8-9.1 4 3.8 6.5 8.3 6.5 12.8 0 4-2.9 6.7-7 6.7Z"/><path d="M12.1 22c-1.9 0-3.2-1.4-3.2-3.1 0-1.2.6-2.1 1.2-2.8.3.7.7 1.1 1.1 1.5.9-.9 1.4-2.1 1.4-3.4 1.7 1.4 2.5 2.9 2.5 4.5 0 1.9-1.2 3.3-3 3.3Z"/>',
@@ -129,9 +129,8 @@ app.innerHTML = `
       <section class="forest-card" aria-label="Your 3D forest">
         <div class="stage" id="stage">
           <div class="forest-mount" id="forest-mount"></div>
-          <div class="stage-top"><div class="stage-badge"><span></span> FOREST VIEW</div><div class="stage-actions">${iconButton('shuffle', 'Shuffle landscape', 'id="shuffle-landscape"')}${iconButton('expand', 'Expand forest', 'id="expand" aria-pressed="false"')}</div></div>
+          <div class="stage-top"><div class="stage-actions">${iconButton('shuffle', 'Shuffle landscape', 'id="shuffle-landscape"')}${iconButton('expand', 'Expand forest', 'id="expand" aria-pressed="false"')}</div></div>
           <div class="stage-bottom">
-            <div class="scene-hint">${icon('hand', 15)} <span class="desktop-hint">Drag to rotate <i></i> Scroll to zoom</span><span class="touch-hint">Drag to rotate <i></i> Pinch to zoom</span></div>
             <div class="view-controls"><div class="zoom-pair">${iconButton('minus', 'Zoom out', 'id="zoom-out"')}${iconButton('plus', 'Zoom in', 'id="zoom-in"')}</div>${iconButton('reset', 'Reset view', 'id="reset-view"')}</div>
           </div>
         </div>
@@ -179,6 +178,13 @@ app.innerHTML = `
       <label class="form-field">Geographic area<select id="region-select" name="region" aria-describedby="region-description">${Object.entries(REGIONS).map(([key, area]) => `<option value="${key}">${area.label}</option>`).join('')}</select></label>
       <p id="region-description">Changes the species in your grove, including trees you’ve already planted. Your tasks and progress stay the same.</p>
       <div class="settings-preview"><span class="legend-title">TREE SPECIES</span><div class="legend-items" id="region-preview" aria-live="polite"></div></div>
+      <div class="wind-setting" id="wind-setting">
+        <div class="wind-setting-header">
+          <label for="wind-strength">${icon('wind', 17)} Wind strength</label>
+          <span id="wind-value" aria-hidden="true">35%</span>
+        </div>
+        <input id="wind-strength" name="wind" type="range" min="0" max="100" step="5" value="35">
+      </div>
       <p id="settings-status" role="status" hidden></p>
       <div class="dialog-actions"><button type="button" class="secondary-button" data-close>Cancel</button><button type="submit" class="primary-button">Save settings</button></div>
     </form>
@@ -201,6 +207,7 @@ const forest = createForest(document.querySelector('#forest-mount'));
 if (!forest) {
   stage.classList.add('unavailable');
   document.querySelector('#forest-mount').innerHTML = `<div class="forest-fallback">${icon('pine', 42)}<p>The 3D view requires WebGL.</p><small>You can still complete tasks and grow your grove.</small></div>`;
+  document.querySelector('#wind-setting').hidden = true;
 }
 const taskDialog = document.querySelector('#task-dialog');
 const helpDialog = document.querySelector('#help-dialog');
@@ -208,6 +215,15 @@ const settingsDialog = document.querySelector('#settings-dialog');
 const settingsForm = document.querySelector('#settings-form');
 const regionSelect = document.querySelector('#region-select');
 const settingsStatus = document.querySelector('#settings-status');
+const windInput = settingsForm.elements.wind;
+const windValue = document.querySelector('#wind-value');
+const windKey = 'grove-wind-strength';
+try {
+  const savedWind = localStorage.getItem(windKey);
+  if (savedWind !== null && /^\d{1,3}$/.test(savedWind)) windInput.value = savedWind;
+} catch {}
+let windStrength = windInput.valueAsNumber;
+forest?.setWind(windStrength / 100);
 let savingSettings = false;
 const confirmDialog = document.querySelector('#confirm-dialog');
 const databaseDialog = document.querySelector('#database-dialog');
@@ -393,7 +409,9 @@ document.addEventListener('click', event => {
     document.querySelector('#toggle-completed')?.focus();
   } else if (target.id === 'settings-button') {
     regionSelect.value = region;
+    windInput.value = windStrength;
     renderRegionPreview();
+    renderWindValue();
     settingsStatus.hidden = true;
     settingsDialog.showModal();
   } else if (target.id === 'database-button') {
@@ -460,25 +478,40 @@ document.addEventListener('click', event => {
 function renderRegionPreview() {
   document.querySelector('#region-preview').innerHTML = speciesList(regionSelect.value, true);
 }
+function renderWindValue() {
+  const value = windInput.valueAsNumber;
+  const label = value ? `${value}%` : 'Calm';
+  windValue.textContent = label;
+  windInput.setAttribute('aria-valuetext', label);
+}
 regionSelect.addEventListener('change', renderRegionPreview);
+windInput.addEventListener('input', renderWindValue);
 settingsDialog.addEventListener('cancel', event => { if (savingSettings) event.preventDefault(); });
 settingsForm.addEventListener('submit', async event => {
   event.preventDefault();
   if (savingSettings) return;
   const next = regionSelect.value;
-  if (next === region) { settingsDialog.close(); return; }
+  const regionChanged = next !== region;
+  const nextWind = windInput.valueAsNumber;
   savingSettings = true;
   const controls = [...settingsForm.elements];
   controls.forEach(control => { control.disabled = true; });
   settingsStatus.hidden = true;
   try {
-    await writeRegion(next);
-    region = next;
-    cacheRegion(region);
-    renderSpecies();
-    render(false);
+    if (regionChanged) {
+      await writeRegion(next);
+      region = next;
+      cacheRegion(region);
+      renderSpecies();
+      render(false);
+      showToast(`Your grove now uses species from ${regionFor(region).label}.`);
+    }
+    if (nextWind !== windStrength) {
+      windStrength = nextWind;
+      forest?.setWind(windStrength / 100);
+      try { localStorage.setItem(windKey, String(windStrength)); } catch {}
+    }
     settingsDialog.close();
-    showToast(`Your grove now uses species from ${regionFor(region).label}.`);
   } catch (error) {
     settingsStatus.textContent = error.message;
     settingsStatus.hidden = false;
