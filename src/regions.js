@@ -130,7 +130,7 @@ export const REGIONS = {
       bush: ['#bdcfdb', '#d3e2ec', '#dfebf1', '#aabfcf'],
       rock: ['#8498ad', '#9fb3c4', '#b8cbd8', '#dae7f0', '#72859b'],
       flowers: ['#f6f8fa', '#e8eef2', '#dde8ee', '#eef4f8'],
-      path: ['#e6eef2', '#eef4f6', '#f4f8fa', '#dde6ec'],
+      path: ['#c5d5df', '#d2e0e7', '#e3ecef', '#bdcfdc'],
       cover: 0.22, blooms: 0, frozen: true,
     },
   },

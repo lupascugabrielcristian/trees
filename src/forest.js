@@ -4,6 +4,7 @@ import { DEFAULT_REGION, regionFor } from './regions.js';
 import { createFlock } from './birds.js';
 import { createAnimalWalk, legPose } from './animal-motion.js';
 import { findPond, makePondSurface, WATER_LEVEL } from './pond.js';
+import { coatTerrain } from './trail.js';
 
 const TAU = Math.PI * 2;
 const home = new THREE.Vector3(10, 8.1, 13);
@@ -388,7 +389,7 @@ function meadow(shape, outer, rand, ground, pond) {
 }
 
 // Index the rendered triangles so plants and trail vertices sit on the same surface the camera sees.
-function surfaceHeight(facets, outside = 0) {
+function surfaceHeight(facets) {
   const cellSize = .6, cells = new Map();
   for (const [a, b, c] of facets) {
     const x0 = Math.floor(Math.min(a[0], b[0], c[0]) / cellSize);
@@ -414,11 +415,11 @@ function surfaceHeight(facets, outside = 0) {
       const v = (bx * dz - bz * dx) * inverseArea;
       if (u >= -1e-6 && v >= -1e-6 && u + v <= 1 + 1e-6) return a[1] + u * heightB + v * heightC;
     }
-    return outside;
+    return 0;
   };
 }
 
-function island(shape, rand, ground = DEFAULT_GROUND, pond) {
+function island(shape, rand, ground, pond, route) {
   const group = new THREE.Group();
   const outer = shape.outline.map(([x, z]) => [x, between(-.025, .025, rand), z]);
   const rings = [
@@ -451,10 +452,18 @@ function island(shape, rand, ground = DEFAULT_GROUND, pond) {
   group.add(soil);
 
   const facets = meadow(shape, outer, rand, ground, pond);
-  const turf = faceted(facets, terrainMaterial);
+  const { material, texture } = coatTerrain(terrainMaterial, route, ground);
+  const turf = faceted(facets, material);
   turf.receiveShadow = true;
   group.add(turf);
-  return { mesh: group, heightAt: surfaceHeight(facets) };
+  return {
+    mesh: group,
+    heightAt: surfaceHeight(facets),
+    dispose() {
+      material.dispose();
+      texture.dispose();
+    },
+  };
 }
 
 function makeTrail(rand, shape) {
@@ -479,56 +488,47 @@ function makeTrail(rand, shape) {
   return { trail, phase, wander };
 }
 
-function makePath(rand, ground, heightAt, shape, { trail, phase, wander }) {
-  const pieces = [], gravel = [];
-  const colors = ground.path;
-  const strips = [];
-  const steps = 220;
-  const across = [-1, -.72, .12, .73, 1];
-  for (let i = 0; i <= steps; i++) {
-    const t = i / steps;
-    const { x, z } = trail.getPoint(t);
-    const tangent = trail.getTangent(t);
-    const taper = Math.min(1, Math.min(t, 1 - t) * 16 + .25);
-    const width = (.28 + Math.sin(t * 11 + phase) * .05 + (wander(t * 3.7 + 9.2, 6.1) - .5) * .05) * taper;
-    strips.push(across.map(offset => {
-      const px = x + tangent.z * width * offset;
-      const pz = z - tangent.x * width * offset;
-      return [px, heightAt(px, pz) + .041, pz];
-    }));
-  }
-  const shade = new THREE.Color();
-  for (let i = 0; i < strips.length - 1; i++) {
-    const tone = Math.min(.999, Math.max(0, wander((i / steps) * 2.6 + 20.4, 4.8)));
-    for (let j = 0; j < across.length - 1; j++) {
-      const a = strips[i][j], b = strips[i][j + 1], c = strips[i + 1][j], d = strips[i + 1][j + 1];
-      if (![a, b, c, d].every(([x, , z]) => shape.contains(x, z))) continue;
-      const edge = j === 0 || j === across.length - 2;
-      shade.set(colors[Math.floor(tone * colors.length)]).offsetHSL(0, 0, edge ? -.067 : .013 * Math.sin(i * 1.7 + j));
-      pieces.push([a, b, c, shade.clone()], [b, d, c, shade.clone()]);
-    }
-    // Fine gravel breaks up the packed trail without adding individual meshes.
-    if (i % 3 === 0) {
-      const point = strips[i][i % 2 + 1];
-      const x = point[0] + between(-.06, .06, rand), z = point[2] + between(-.06, .06, rand);
-      if (!shape.contains(x, z, 1, .99)) continue;
-      const r = between(.014, .038, rand), y = heightAt(x, z) + .058;
-      gravel.push([[x - r, y, z - r], [x, y + r * .34, z + r], [x + r, y, z], choose(ground.rock, rand)]);
+function trailGravel(rand, ground, heightAt, shape, trail) {
+  const pieces = [], shade = new THREE.Color();
+  const patches = ground.frozen ? 13 : 25;
+  for (let i = 0; i < patches; i++) {
+    const t = .055 + .89 * (i + rand()) / patches;
+    const point = trail.getPointAt(t), tangent = trail.getTangentAt(t);
+    const shoulder = (rand() > .5 ? 1 : -1) * between(.05, .26, rand);
+    const stones = Math.floor(between(2, 7, rand));
+    for (let j = 0; j < stones; j++) {
+      const across = shoulder + between(-.069, .069, rand);
+      const along = between(-.13, .13, rand);
+      const x = point.x + tangent.z * across + tangent.x * along;
+      const z = point.z - tangent.x * across + tangent.z * along;
+      if (!shape.contains(x, z, 1, .98)) continue;
+      const radius = between(.012, .035, rand) * (j === 0 ? 1.6 : 1);
+      const angle = rand() * TAU;
+      const rim = Array.from({ length: 5 }, (_, k) => {
+        const theta = angle + k / 5 * TAU, r = radius * between(.70, 1.1, rand);
+        const px = x + Math.cos(theta) * r, pz = z + Math.sin(theta) * r;
+        return [px, heightAt(px, pz) + .002, pz];
+      });
+      const crest = [x, heightAt(x, z) + radius * between(.20, .41, rand), z];
+      shade.set(choose(ground.rock, rand));
+      for (let k = 0; k < rim.length; k++) {
+        pieces.push([crest, rim[(k + 1) % rim.length], rim[k], shade.clone().offsetHSL(0, 0, between(-.045, .035, rand))]);
+      }
     }
   }
-  const path = faceted([...pieces, ...gravel], terrainMaterial);
-  path.receiveShadow = true;
-  return { path, pathHeight: surfaceHeight(pieces, -Infinity) };
+  const gravel = faceted(pieces, terrainMaterial);
+  gravel.receiveShadow = true;
+  return gravel;
 }
 
 function makeLandscape(shape, seed, ground) {
   const pathRandom = random(seed ^ 0x85EBCA6B);
   const route = makeTrail(pathRandom, shape);
   const pond = findPond(shape, route.trail, random(seed ^ 0x4C7529CB), home);
-  const terrain = island(shape, random(seed ^ 0x9E3779B9), ground, pond);
-  const { path, pathHeight } = makePath(pathRandom, ground, terrain.heightAt, shape, route);
+  const terrain = island(shape, random(seed ^ 0x9E3779B9), ground, pond, route);
+  const gravel = trailGravel(pathRandom, ground, terrain.heightAt, shape, route.trail);
   const water = pond ? makePondSurface(pond, ground.frozen, terrain.heightAt, random(seed ^ 0x9EAF8F33)) : null;
-  return { terrain, trail: route.trail, path, pathHeight, pond, water };
+  return { terrain, trail: route.trail, gravel, pond, water };
 }
 
 function pathClearance(trail, scale) {
@@ -550,14 +550,14 @@ function surroundings(trail, shape, seed, scale, ground, heightAt, wind, pond) {
   const group = new THREE.Group();
   const grass = [], rocks = [];
   const clearPath = pathClearance(trail, scale);
-  const clear = (x, z, margin = 0) => clearPath(x, z, margin) && (!pond || (
+  const clear = (x, z, margin = 0, trailMargin = margin) => clearPath(x, z, trailMargin) && (!pond || (
     pond.clears(x / scale, z / scale, margin / scale) && pond.clearsLanding(x / scale, z / scale, margin / scale)
   ));
   const green = ground.blades;
   const patches = Array.from({ length: Math.floor(between(20, 34, rand)) }, () => [between(-5.3, 5.3, rand), between(-3.8, 3.8, rand), between(.7, 1.7, rand)]);
   for (let i = 0; i < Math.min(6800, 460 * scale * scale) * (ground.cover ?? 1); i++) {
     const x = between(-5.75, 5.75, rand) * scale, z = between(-4.15, 4.15, rand) * scale;
-    if (!shape.contains(x, z, scale, .975) || !clear(x, z, .04)) continue;
+    if (!shape.contains(x, z, scale, .975) || !clear(x, z, .04, -.11 * scale)) continue;
     const lushness = patches.reduce((value, [px, pz, radius]) => {
       const distance = Math.hypot(x / scale - px, z / scale - pz);
       return Math.max(value, 1 - distance / radius);
@@ -568,7 +568,7 @@ function surroundings(trail, shape, seed, scale, ground, heightAt, wind, pond) {
       const dx = Math.cos(angle), dz = Math.sin(angle);
       const w = between(.02, .047, rand), h = between(.075, .25, rand), lean = between(.025, .13, rand);
       const bx = x + between(-.12, .12, rand), bz = z + between(-.12, .12, rand);
-      if (!shape.contains(bx, bz, scale, .975) || !clear(bx, bz, .04)) continue;
+      if (!shape.contains(bx, bz, scale, .975) || !clear(bx, bz, .04, -.11 * scale)) continue;
       const a = [bx - dz * w, heightAt(bx - dz * w, bz + dx * w) + .002, bz + dx * w];
       const b = [bx + dz * w, heightAt(bx + dz * w, bz - dx * w) + .002, bz - dx * w];
       const tip = [bx + dx * lean, (a[1] + b[1]) / 2 + h, bz + dz * lean];
@@ -1129,13 +1129,13 @@ export function createForest(container) {
   let seed = groveSeed();
   let shape = islandShape(random(seed));
   let groundTheme = regionFor(DEFAULT_REGION).ground ?? DEFAULT_GROUND;
-  let { terrain, trail, path, pathHeight, pond, water } = makeLandscape(shape, seed, groundTheme);
+  let { terrain, trail, gravel, pond, water } = makeLandscape(shape, seed, groundTheme);
   const ground = new THREE.Group();
-  ground.add(terrain.mesh, path);
+  ground.add(terrain.mesh, gravel);
   if (water) ground.add(water.mesh);
   let landScale = 1;
   const groundHeight = (x, z) => terrain.heightAt(x / landScale, z / landScale);
-  const walkHeight = (x, z) => Math.max(groundHeight(x, z), pathHeight(x / landScale, z / landScale)) + .005;
+  const walkHeight = (x, z) => groundHeight(x, z) + .005;
   const clearPond = (x, z, margin) => !pond || (
     pond.clears(x / landScale, z / landScale, margin / landScale)
     && pond.clearsLanding(x / landScale, z / landScale, margin / landScale)
@@ -1205,13 +1205,14 @@ export function createForest(container) {
   function rebuildGround() {
     const dispose = node => node.traverse(child => child.geometry?.dispose());
     dispose(ground);
+    terrain.dispose();
     water?.dispose();
     decor.mesh.removeFromParent();
     dispose(decor.mesh);
     decor.grassMaterial.dispose();
-    ({ terrain, trail, path, pathHeight, pond, water } = makeLandscape(shape, seed, groundTheme));
+    ({ terrain, trail, gravel, pond, water } = makeLandscape(shape, seed, groundTheme));
     ground.clear();
-    ground.add(terrain.mesh, path);
+    ground.add(terrain.mesh, gravel);
     if (water) ground.add(water.mesh);
     ground.scale.set(landScale, 1, landScale);
     decor = surroundings(trail, shape, seed ^ 0xC2B2AE35, landScale, groundTheme, groundHeight, wind, pond);
