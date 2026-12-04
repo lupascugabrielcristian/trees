@@ -932,17 +932,17 @@ export function createForest(container) {
   controls.maxPolarAngle = 1.37;
   controls.update();
 
-  const hemi = new THREE.HemisphereLight('#fff4dc', '#3f4a2d', 1.2);
+  const hemi = new THREE.HemisphereLight('#fff4dc', '#3f4a2d', .48);
   scene.add(hemi);
-  const sun = new THREE.DirectionalLight('#ffe9bd', 2.9);
+  const sun = new THREE.DirectionalLight('#ffe9bd', 3.45);
   sun.castShadow = true;
   sun.shadow.mapSize.set(2048, 2048);
   Object.assign(sun.shadow.camera, { left: -8, right: 8, top: 8, bottom: -8, near: .5, far: 24 });
   sun.shadow.normalBias = .035;
   sun.shadow.bias = -.00035;
-  sun.shadow.radius = 3;
+  sun.shadow.radius = 2;
   scene.add(sun);
-  const fill = new THREE.DirectionalLight('#cfe2ff', .45);
+  const fill = new THREE.DirectionalLight('#cfe2ff', .1);
   fill.position.set(5, 3.2, -4.2);
   scene.add(fill);
   const rim = new THREE.DirectionalLight('#fff6e8', 1.35);
