@@ -10,4 +10,9 @@ export default defineConfig({
   base: './',
   plugins: [groveStorage(process.env.GROVE_DB ?? defaultDb)],
   server: { fs: { deny: ['.env', '.env.*', '*.{crt,pem}', '**/.git/**', '**/grove.db*'] } },
+  preview: {
+    // Allow Railway's *.up.railway.app hosts (DNS-rebinding protection otherwise
+    // blocks them). localhost and IP addresses remain allowed automatically.
+    allowedHosts: ['trees-production-532e48ab.up.railway.app'],
+  },
 });

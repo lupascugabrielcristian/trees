@@ -1,7 +1,7 @@
 import { DatabaseSync } from 'node:sqlite';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DEFAULT_REGION, isRegion } from '../src/regions.js';
 
@@ -26,6 +26,7 @@ function validate(tasks) {
 function open(file) {
   let db;
   try {
+    mkdirSync(dirname(file), { recursive: true });
     db = new DatabaseSync(file);
     db.exec(`
       BEGIN;
