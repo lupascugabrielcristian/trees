@@ -178,6 +178,168 @@ function paint(geometry, colors, rand) {
   return mesh;
 }
 
+// Smooth seeded value noise over the ground plane. Facets that lie close together sample nearby values, so tone
+// and height form soft patches instead of unrelated per-facet picks.
+function noiseField(rand) {
+  const size = 64, cells = new Float32Array(size * size);
+  for (let i = 0; i < cells.length; i++) cells[i] = rand();
+  return (x, z) => {
+    let sum = 0, weight = 0, amplitude = 1;
+    for (let octave = 0; octave < 3; octave++) {
+      const xi = Math.floor(x), zi = Math.floor(z), tx = x - xi, tz = z - zi;
+      const sx = tx * tx * (3 - 2 * tx), sz = tz * tz * (3 - 2 * tz);
+      const cell = (a, b) => cells[(a & 63) + (b & 63) * size];
+      const north = mix(cell(xi, zi), cell(xi + 1, zi), sx), south = mix(cell(xi, zi + 1), cell(xi + 1, zi + 1), sx);
+      sum += mix(north, south, sz) * amplitude;
+      weight += amplitude;
+      amplitude *= .5;
+      x = x * 2.07 + 19.19;
+      z = z * 2.07 + 7.47;
+    }
+    return sum / weight;
+  };
+}
+
+// Delaunay triangulation (Bowyer–Watson) of XZ points, returned as index triples. Facets come out irregular in
+// every direction, with no ring or vertex at the centre for them to fan around.
+function triangulate(points) {
+  const count = points.length, flat = [];
+  let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
+  for (const [x, , z] of points) {
+    flat.push(x, z);
+    minX = Math.min(minX, x); maxX = Math.max(maxX, x);
+    minZ = Math.min(minZ, z); maxZ = Math.max(maxZ, z);
+  }
+  const reach = Math.max(maxX - minX, maxZ - minZ) * 8 + 1, midX = (minX + maxX) / 2, midZ = (minZ + maxZ) / 2;
+  flat.push(midX - reach, midZ - reach * .6, midX, midZ + reach, midX + reach, midZ - reach * .6);
+  const circle = (a, b, c) => {
+    // Work relative to the first vertex so the terms stay small and well conditioned.
+    const ax = flat[a * 2], az = flat[a * 2 + 1], bx = flat[b * 2] - ax, bz = flat[b * 2 + 1] - az, cx = flat[c * 2] - ax, cz = flat[c * 2 + 1] - az;
+    // Four times the signed area. Points split along a shore edge are exactly collinear and have no circle; an
+    // empty one leaves such a zero-area face inert instead of letting a degenerate result corrupt later removals.
+    const d = 2 * (bx * cz - cx * bz);
+    if (Math.abs(d) < 1e-9) return [0, 0, -1];
+    const b2 = bx * bx + bz * bz, c2 = cx * cx + cz * cz;
+    const ux = (b2 * cz - c2 * bz) / d, uz = (bx * c2 - b2 * cx) / d;
+    return [ux + ax, uz + az, ux * ux + uz * uz];
+  };
+  let faces = [[count, count + 1, count + 2, ...circle(count, count + 1, count + 2)]];
+  for (let p = 0; p < count; p++) {
+    const px = flat[p * 2], pz = flat[p * 2 + 1], kept = [], edges = new Map();
+    for (const face of faces) {
+      if ((px - face[3]) ** 2 + (pz - face[4]) ** 2 > face[5]) { kept.push(face); continue; }
+      for (let k = 0; k < 3; k++) {
+        const u = face[k], v = face[(k + 1) % 3], key = Math.min(u, v) * (count + 3) + Math.max(u, v);
+        if (edges.has(key)) edges.delete(key); else edges.set(key, [u, v]);
+      }
+    }
+    for (const [u, v] of edges.values()) kept.push([u, v, p, ...circle(u, v, p)]);
+    faces = kept;
+  }
+  return faces.filter(([a, b, c]) => a < count && b < count && c < count);
+}
+
+// Sutherland–Hodgman clip of a convex facet to one convex outline wedge.
+function convexClip(subject, wedge, winding) {
+  let polygon = subject;
+  for (let k = 0; k < 3 && polygon.length; k++) {
+    const u = wedge[k], v = wedge[(k + 1) % 3], out = [];
+    // Distances are positive on the interior side of each wedge edge.
+    const side = point => ((v[0] - u[0]) * (point[2] - u[2]) - (v[2] - u[2]) * (point[0] - u[0])) * winding;
+    for (let i = 0; i < polygon.length; i++) {
+      const p = polygon[i], q = polygon[(i + 1) % polygon.length], dp = side(p), dq = side(q);
+      if (dp >= 0) out.push(p);
+      if ((dp >= 0) !== (dq >= 0)) {
+        const t = dp / (dp - dq);
+        const hit = [p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t, p[2] + (q[2] - p[2]) * t];
+        // Crossings on the shore edge lie on the cliff's top rim, so they take its height.
+        if (k === 1) hit[1] = u[1] + (v[1] - u[1]) * (Math.abs(v[0] - u[0]) > Math.abs(v[2] - u[2]) ? (hit[0] - u[0]) / (v[0] - u[0]) : (hit[2] - u[2]) / (v[2] - u[2]));
+        out.push(hit);
+      }
+    }
+    polygon = out;
+  }
+  return polygon;
+}
+
+// Trim a facet that straddles the shoreline, which can bend inward between its vertices. The outline is
+// star-shaped around the origin, so its wedges (origin, vertex, next vertex) are convex and tile the island.
+function shoreClip(facet, outer) {
+  const [p, q, r] = facet;
+  const x0 = Math.min(p[0], q[0], r[0]), x1 = Math.max(p[0], q[0], r[0]), z0 = Math.min(p[2], q[2], r[2]), z1 = Math.max(p[2], q[2], r[2]);
+  const winding = Math.sign(outer[0][0] * outer[1][2] - outer[0][2] * outer[1][0]) || 1;
+  const pieces = [];
+  for (let i = 0; i < outer.length; i++) {
+    const a = outer[i], b = outer[(i + 1) % outer.length];
+    if (Math.max(a[0], b[0], 0) < x0 || Math.min(a[0], b[0], 0) > x1 || Math.max(a[2], b[2], 0) < z0 || Math.min(a[2], b[2], 0) > z1) continue;
+    const piece = convexClip(facet, [[0, 0, 0], a, b], winding);
+    let area = 0;
+    for (let k = 0; k < piece.length; k++) area += (piece[k][0] * piece[(k + 1) % piece.length][2] - piece[k][2] * piece[(k + 1) % piece.length][0]) * winding;
+    if (area > 1e-10) pieces.push(piece);
+  }
+  return pieces;
+}
+
+// The grassy top of the island as a sheet of small, irregular facets that meet the cliff's top edge exactly.
+function meadow(shape, outer, rand, ground) {
+  const spacing = .34, noise = noiseField(rand), tilt = .49, cos = Math.cos(tilt), sin = Math.sin(tilt);
+  // The cliff's top edge is the shore. Shore edges are divided evenly so the facets beside them are not slivers.
+  const shore = [];
+  for (let i = 0; i < outer.length; i++) {
+    const a = outer[i], b = outer[(i + 1) % outer.length];
+    const parts = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[2] - a[2]) / (spacing * 1.3)));
+    for (let k = 0; k < parts; k++) shore.push([a[0] + (b[0] - a[0]) * k / parts, a[1] + (b[1] - a[1]) * k / parts, a[2] + (b[2] - a[2]) * k / parts]);
+  }
+  const points = [...shore];
+  const xs = outer.map(([x]) => x), zs = outer.map(([, , z]) => z);
+  const x0 = Math.min(...xs), x1 = Math.max(...xs), z0 = Math.min(...zs), z1 = Math.max(...zs);
+  // One point per jittered cell covers the island evenly. Which cells keep theirs drifts with the noise, so facet
+  // size varies from place to place and the sheet never settles into a repeating weave.
+  const least = (spacing * .36) ** 2;
+  for (let x = x0 + spacing / 2; x < x1; x += spacing) {
+    for (let z = z0 + spacing / 2; z < z1; z += spacing) {
+      const px = x + between(-.5, .5, rand) * spacing, pz = z + between(-.5, .5, rand) * spacing;
+      if (!shape.contains(px, pz, 1, .985)) continue;
+      if (rand() > .5 + noise(px * .21 + 41.3, pz * .21 + 23.9)) continue;
+      let crowded = false;
+      for (let i = points.length - 1; i >= 0 && !crowded; i--) {
+        // Interior points arrive row by row, so rows further back are already too far away to collide.
+        if (i >= shore.length && pz - points[i][2] > spacing) break;
+        crowded = (points[i][0] - px) ** 2 + (points[i][2] - pz) ** 2 < least;
+      }
+      if (crowded) continue;
+      points.push([px, (noise(px * .8 + 5.1, pz * .8 + 2.2) - .5) * .038 + between(-.011, .011, rand), pz]);
+    }
+  }
+  const facets = [], tint = new THREE.Color();
+  // Barycentric probes in ninths. A facet passes untrimmed only when every probe lies on the island.
+  const probes = [[1, 1, 1], [7, 1, 1], [1, 7, 1], [1, 1, 7], [4, 4, 1], [4, 1, 4], [1, 4, 4]];
+  for (const [a, b, c] of triangulate(points)) {
+    let p = points[a], q = points[b], r = points[c];
+    // Collinear shore points can leave a zero-area face behind; it has no place in the sheet.
+    const cross = (q[2] - p[2]) * (r[0] - p[0]) - (q[0] - p[0]) * (r[2] - p[2]);
+    if (Math.abs(cross) < 1e-12) continue;
+    // Facets face up so lighting and shadows treat the meadow as one surface.
+    if (cross < 0) [q, r] = [r, q];
+    // Neighbouring facets share a tone, so light and dark patches roll across the meadow; each still shifts a little.
+    // The tone is sampled on a tilted axis so its patches do not line up with the island's.
+    const cx = (p[0] + q[0] + r[0]) / 3, cz = (p[2] + q[2] + r[2]) / 3;
+    const tone = noise((cx * cos + cz * sin) * .28 + 13.7, (cz * cos - cx * sin) * .28 + 7.9) - .5;
+    const color = tint.set(choose(ground.grass, rand)).offsetHSL(tone * -.035, tone * .25, tone * .13 + between(-.016, .016, rand)).clone();
+    if (probes.every(([u, v, w]) => shape.contains((p[0] * u + q[0] * v + r[0] * w) / 9, (p[2] * u + q[2] * v + r[2] * w) / 9))) {
+      facets.push([p, q, r, color]);
+      continue;
+    }
+    for (const piece of shoreClip([p, q, r], outer)) {
+      for (let i = 1; i < piece.length - 1; i++) {
+        const [s, t, u] = [piece[0], piece[i], piece[i + 1]];
+        if ((t[2] - s[2]) * (u[0] - s[0]) - (t[0] - s[0]) * (u[2] - s[2]) > 1e-12) facets.push([s, t, u, color]);
+      }
+    }
+  }
+  return facets;
+}
+
 function island(shape, rand, ground = DEFAULT_GROUND) {
   const group = new THREE.Group();
   const outer = shape.outline.map(([x, z]) => [x, between(-.025, .025, rand), z]);
@@ -206,23 +368,7 @@ function island(shape, rand, ground = DEFAULT_GROUND) {
   soil.receiveShadow = true;
   group.add(soil);
 
-  const meadow = [];
-  const inside = outer.map(([x, , z]) => {
-    const inset = between(.59, .74, rand);
-    return [x * inset, between(-.028, .03, rand), z * inset];
-  });
-  const core = outer.map(([x, , z]) => {
-    const inset = between(.25, .39, rand);
-    return [x * inset, between(-.024, .029, rand), z * inset];
-  });
-  for (const [a, b] of [[outer, inside], [inside, core]]) {
-    for (let i = 0; i < a.length; i++) {
-      const n = (i + 1) % a.length;
-      meadow.push([a[i], b[i], a[n], choose(ground.grass, rand)], [b[i], b[n], a[n], choose(ground.grass, rand)]);
-    }
-  }
-  for (let i = 0; i < core.length; i++) meadow.push([core[i], [0, 0, 0], core[(i + 1) % core.length], choose(ground.grass, rand)]);
-  const turf = faceted(meadow, terrainMaterial);
+  const turf = faceted(meadow(shape, outer, rand, ground), terrainMaterial);
   turf.receiveShadow = true;
   group.add(turf);
   return group;
@@ -234,9 +380,13 @@ function makePath(rand, ground = DEFAULT_GROUND) {
   const phase = rand() * TAU;
   const bend = between(.10, .32, rand) * (rand() > .5 ? 1 : -1);
   const drift = between(-.18, .18, rand);
-  const controls = Array.from({ length: 9 }, (_, i) => {
-    const t = i / 8;
-    const u = drift * (1 - t * .6) + Math.sin(t * Math.PI * 2.15 + phase) * bend * Math.sin(Math.PI * t) + between(-.05, .05, rand);
+  const wander = noiseField(rand);
+  const controls = Array.from({ length: 13 }, (_, i) => {
+    const t = i / 12;
+    const swell = Math.sin(Math.PI * t);
+    const u = drift * (1 - t * .6)
+      + (Math.sin(t * Math.PI * 2.15 + phase) + .35 * Math.sin(t * Math.PI * 4.3 + phase * 1.9)) * bend * swell
+      + (wander(t * 2.1 + 3.1, .5) - .5) * .14 * swell;
     const v = .94 - t * 1.88;
     const x = (u * cos - v * sin) * 5.35;
     const z = (u * sin + v * cos) * 3.80;
@@ -246,16 +396,19 @@ function makePath(rand, ground = DEFAULT_GROUND) {
   const pieces = [];
   const colors = ground.path;
   const pairs = [];
-  for (let i = 0; i <= 72; i++) {
-    const t = i / 72;
+  const steps = 140;
+  for (let i = 0; i <= steps; i++) {
+    const t = i / steps;
     const { x, y, z } = trail.getPoint(t);
     const tangent = trail.getTangent(t);
-    const width = (.28 + Math.sin(t * 11 + phase) * .055 + between(-.04, .04, rand)) * Math.min(1, Math.min(t, 1 - t) * 16 + .25);
+    const taper = Math.min(1, Math.min(t, 1 - t) * 16 + .25);
+    const width = (.28 + Math.sin(t * 11 + phase) * .05 + (wander(t * 3.7 + 9.2, 6.1) - .5) * .05) * taper;
     pairs.push([[x - tangent.z * width, y, z + tangent.x * width], [x + tangent.z * width, y, z - tangent.x * width]]);
   }
   for (let i = 0; i < pairs.length - 1; i++) {
     const [a, b] = pairs[i], [c, d] = pairs[i + 1];
-    const shade = choose(colors, rand);
+    const tone = Math.min(.999, Math.max(0, wander((i / steps) * 2.6 + 20.4, 4.8)));
+    const shade = colors[Math.floor(tone * colors.length)];
     pieces.push([a, b, c, shade], [b, d, c, shade]);
   }
   const path = faceted(pieces, terrainMaterial);
