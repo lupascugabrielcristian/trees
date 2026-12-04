@@ -1,0 +1,8 @@
+node_modules
+dist
+grove.db
+.git
+.gitignore
+.gitattributes
+*.md
+.github
