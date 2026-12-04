@@ -2,13 +2,13 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { DEFAULT_REGION, regionFor } from './regions.js';
 import { createFlock } from './birds.js';
+import { createAnimalWalk, legPose } from './animal-motion.js';
+import { findPond, makePondSurface, WATER_LEVEL } from './pond.js';
 
 const TAU = Math.PI * 2;
 const home = new THREE.Vector3(10, 8.1, 13);
 const focus = new THREE.Vector3(0, 0.57, 0);
 const LANDSCAPE_KEY = 'grove-landscape-seed';
-// How quickly the animal strolls along the path, as a fraction of its length per second.
-const ANIMAL_SPEED = .02;
 // Fallback ground palette; each region supplies its own `ground` theme (see regions.js).
 const DEFAULT_GROUND = {
   grass: ['#91a755', '#8ca256', '#9aae61', '#a0b16a', '#a3b76c', '#96a95d', '#8da357', '#9eae61', '#a7b975'],
@@ -309,7 +309,7 @@ function shoreClip(facet, outer) {
 }
 
 // The grassy top of the island as a sheet of small, irregular facets that meet the cliff's top edge exactly.
-function meadow(shape, outer, rand, ground) {
+function meadow(shape, outer, rand, ground, pond) {
   const spacing = .34, noise = noiseField(rand), tilt = .49, cos = Math.cos(tilt), sin = Math.sin(tilt);
   // The cliff's top edge is the shore. Shore edges are divided evenly so the facets beside them are not slivers.
   const shore = [];
@@ -319,6 +319,13 @@ function meadow(shape, outer, rand, ground) {
     for (let k = 0; k < parts; k++) shore.push([a[0] + (b[0] - a[0]) * k / parts, a[1] + (b[1] - a[1]) * k / parts, a[2] + (b[2] - a[2]) * k / parts]);
   }
   const points = [...shore];
+  if (pond) {
+    points.push([pond.x, WATER_LEVEL - .16, pond.z]);
+    for (const [radius, rise] of [[.62, -.105], [.94, -.021], [1.035, .032], [1.21, .075]]) {
+      for (const [x, z] of pond.ring(radius)) points.push([x, WATER_LEVEL + rise, z]);
+    }
+  }
+  const boundaryPoints = points.length;
   const xs = outer.map(([x]) => x), zs = outer.map(([, , z]) => z);
   const x0 = Math.min(...xs), x1 = Math.max(...xs), z0 = Math.min(...zs), z1 = Math.max(...zs);
   // One point per jittered cell covers the island evenly. Which cells keep theirs drifts with the noise, so facet
@@ -328,11 +335,12 @@ function meadow(shape, outer, rand, ground) {
     for (let z = z0 + spacing / 2; z < z1; z += spacing) {
       const px = x + between(-.5, .5, rand) * spacing, pz = z + between(-.5, .5, rand) * spacing;
       if (!shape.contains(px, pz, 1, .985)) continue;
+      if (pond && pond.radiusAt(px, pz) < 1.27) continue;
       if (rand() > .5 + noise(px * .21 + 41.3, pz * .21 + 23.9)) continue;
       let crowded = false;
       for (let i = points.length - 1; i >= 0 && !crowded; i--) {
-        // Interior points arrive row by row, so rows further back are already too far away to collide.
-        if (i >= shore.length && pz - points[i][2] > spacing) break;
+        // A sample farther away in one axis cannot break the minimum spacing.
+        if (i >= boundaryPoints && pz - points[i][2] > spacing) continue;
         crowded = (points[i][0] - px) ** 2 + (points[i][2] - pz) ** 2 < least;
       }
       if (crowded) continue;
@@ -345,6 +353,7 @@ function meadow(shape, outer, rand, ground) {
     }
   }
   const facets = [], tint = new THREE.Color();
+  const bank = new THREE.Color(ground.frozen ? '#9ebaca' : ground.soil[1]);
   // Barycentric probes in ninths. A facet passes untrimmed only when every probe lies on the island.
   const probes = [[1, 1, 1], [7, 1, 1], [1, 7, 1], [1, 1, 7], [4, 4, 1], [4, 1, 4], [1, 4, 4]];
   for (const [a, b, c] of triangulate(points)) {
@@ -358,9 +367,12 @@ function meadow(shape, outer, rand, ground) {
     // The tone is sampled on a tilted axis so its patches do not line up with the island's.
     const cx = (p[0] + q[0] + r[0]) / 3, cz = (p[2] + q[2] + r[2]) / 3;
     const tone = noise((cx * cos + cz * sin) * .48 + 13.7, (cz * cos - cx * sin) * .48 + 7.9) - .5;
-    const color = tint.set(choose(ground.grass, rand))
-      .offsetHSL(tone * -.06, tone * .24, tone * .26 + between(-.017, .017, rand))
-      .clone();
+    tint.set(choose(ground.grass, rand)).offsetHSL(tone * -.06, tone * .24, tone * .26 + between(-.017, .017, rand));
+    if (pond) {
+      const radius = pond.radiusAt(cx, cz);
+      tint.lerp(bank, .70 * (1 - THREE.MathUtils.smoothstep(radius, 1.02, 1.29)));
+    }
+    const color = tint.clone();
     if (probes.every(([u, v, w]) => shape.contains((p[0] * u + q[0] * v + r[0] * w) / 9, (p[2] * u + q[2] * v + r[2] * w) / 9))) {
       facets.push([p, q, r, color]);
       continue;
@@ -376,7 +388,7 @@ function meadow(shape, outer, rand, ground) {
 }
 
 // Index the rendered triangles so plants and trail vertices sit on the same surface the camera sees.
-function surfaceHeight(facets) {
+function surfaceHeight(facets, outside = 0) {
   const cellSize = .6, cells = new Map();
   for (const [a, b, c] of facets) {
     const x0 = Math.floor(Math.min(a[0], b[0], c[0]) / cellSize);
@@ -384,7 +396,9 @@ function surfaceHeight(facets) {
     const z0 = Math.floor(Math.min(a[2], b[2], c[2]) / cellSize);
     const z1 = Math.floor(Math.max(a[2], b[2], c[2]) / cellSize);
     const bx = b[0] - a[0], bz = b[2] - a[2], cx = c[0] - a[0], cz = c[2] - a[2];
-    const inverseArea = 1 / (bx * cz - bz * cx);
+    const area = bx * cz - bz * cx;
+    if (Math.abs(area) < 1e-12) continue;
+    const inverseArea = 1 / area;
     const triangle = { a, heightB: b[1] - a[1], heightC: c[1] - a[1], bx, bz, cx, cz, inverseArea };
     for (let x = x0; x <= x1; x++) for (let z = z0; z <= z1; z++) {
       const key = `${x}:${z}`;
@@ -400,11 +414,11 @@ function surfaceHeight(facets) {
       const v = (bx * dz - bz * dx) * inverseArea;
       if (u >= -1e-6 && v >= -1e-6 && u + v <= 1 + 1e-6) return a[1] + u * heightB + v * heightC;
     }
-    return 0;
+    return outside;
   };
 }
 
-function island(shape, rand, ground = DEFAULT_GROUND) {
+function island(shape, rand, ground = DEFAULT_GROUND, pond) {
   const group = new THREE.Group();
   const outer = shape.outline.map(([x, z]) => [x, between(-.025, .025, rand), z]);
   const rings = [
@@ -436,14 +450,14 @@ function island(shape, rand, ground = DEFAULT_GROUND) {
   soil.receiveShadow = true;
   group.add(soil);
 
-  const facets = meadow(shape, outer, rand, ground);
+  const facets = meadow(shape, outer, rand, ground, pond);
   const turf = faceted(facets, terrainMaterial);
   turf.receiveShadow = true;
   group.add(turf);
   return { mesh: group, heightAt: surfaceHeight(facets) };
 }
 
-function makePath(rand, ground, heightAt, shape) {
+function makeTrail(rand, shape) {
   const angle = rand() * TAU;
   const cos = Math.cos(angle), sin = Math.sin(angle);
   const phase = rand() * TAU;
@@ -462,7 +476,11 @@ function makePath(rand, ground, heightAt, shape) {
     return point;
   });
   const trail = new THREE.CatmullRomCurve3(controls, false, 'catmullrom', .42);
-  const pieces = [];
+  return { trail, phase, wander };
+}
+
+function makePath(rand, ground, heightAt, shape, { trail, phase, wander }) {
+  const pieces = [], gravel = [];
   const colors = ground.path;
   const strips = [];
   const steps = 220;
@@ -495,12 +513,22 @@ function makePath(rand, ground, heightAt, shape) {
       const x = point[0] + between(-.06, .06, rand), z = point[2] + between(-.06, .06, rand);
       if (!shape.contains(x, z, 1, .99)) continue;
       const r = between(.014, .038, rand), y = heightAt(x, z) + .058;
-      pieces.push([[x - r, y, z - r], [x, y + r * .34, z + r], [x + r, y, z], choose(ground.rock, rand)]);
+      gravel.push([[x - r, y, z - r], [x, y + r * .34, z + r], [x + r, y, z], choose(ground.rock, rand)]);
     }
   }
-  const path = faceted(pieces, terrainMaterial);
+  const path = faceted([...pieces, ...gravel], terrainMaterial);
   path.receiveShadow = true;
-  return { path, trail };
+  return { path, pathHeight: surfaceHeight(pieces, -Infinity) };
+}
+
+function makeLandscape(shape, seed, ground) {
+  const pathRandom = random(seed ^ 0x85EBCA6B);
+  const route = makeTrail(pathRandom, shape);
+  const pond = findPond(shape, route.trail, random(seed ^ 0x4C7529CB), home);
+  const terrain = island(shape, random(seed ^ 0x9E3779B9), ground, pond);
+  const { path, pathHeight } = makePath(pathRandom, ground, terrain.heightAt, shape, route);
+  const water = pond ? makePondSurface(pond, ground.frozen, terrain.heightAt, random(seed ^ 0x9EAF8F33)) : null;
+  return { terrain, trail: route.trail, path, pathHeight, pond, water };
 }
 
 function pathClearance(trail, scale) {
@@ -517,11 +545,14 @@ function pathClearance(trail, scale) {
   };
 }
 
-function surroundings(trail, shape, seed, scale, ground, heightAt, wind) {
+function surroundings(trail, shape, seed, scale, ground, heightAt, wind, pond) {
   let rand = random(seed);
   const group = new THREE.Group();
-  const grass = [];
-  const clear = pathClearance(trail, scale);
+  const grass = [], rocks = [];
+  const clearPath = pathClearance(trail, scale);
+  const clear = (x, z, margin = 0) => clearPath(x, z, margin) && (!pond || (
+    pond.clears(x / scale, z / scale, margin / scale) && pond.clearsLanding(x / scale, z / scale, margin / scale)
+  ));
   const green = ground.blades;
   const patches = Array.from({ length: Math.floor(between(20, 34, rand)) }, () => [between(-5.3, 5.3, rand), between(-3.8, 3.8, rand), between(.7, 1.7, rand)]);
   for (let i = 0; i < Math.min(6800, 460 * scale * scale) * (ground.cover ?? 1); i++) {
@@ -544,6 +575,22 @@ function surroundings(trail, shape, seed, scale, ground, heightAt, wind) {
       grass.push([a, b, tip, choose(green, rand)]);
     }
   }
+  if (pond && !ground.frozen) {
+    const reeds = random(seed ^ 0x40B81261);
+    for (const patch of [.4, 2.45, 4.65]) {
+      for (let i = 0; i < 38; i++) {
+        const angle = patch + between(-.36, .36, reeds);
+        const [px, pz] = pond.point(angle, between(.96, 1.18, reeds));
+        if (!pond.clearsLanding(px, pz, .04)) continue;
+        const x = px * scale, z = pz * scale;
+        const base = Math.max(heightAt(x, z), WATER_LEVEL - .015);
+        const axis = reeds() * TAU, dx = Math.cos(axis), dz = Math.sin(axis);
+        const h = between(.16, .43, reeds), width = between(.009, .023, reeds), tip = between(.04, .13, reeds);
+        grass.push([[x - dx * width, base, z - dz * width], [x + dx * width, base, z + dz * width],
+          [x + dz * tip, base + h, z - dx * tip], choose(green, reeds)]);
+      }
+    }
+  }
   const blades = windblownGrass(grass, wind);
   group.add(blades);
 
@@ -557,6 +604,7 @@ function surroundings(trail, shape, seed, scale, ground, heightAt, wind) {
     stone.scale.set(size * between(.85, 1.3, rand), size * between(.57, .84, rand), size * between(.7, 1.1, rand));
     stone.rotation.set(rand() * .5, rand() * TAU, rand() * .6);
     group.add(stone);
+    rocks.push([x, z, size * .82]);
   };
   for (let cluster = 0; cluster < Math.floor(between(8, 16, rand) * (ground.cover ?? 1)); cluster++) {
     const point = scatterPoint(rand, shape, clear, scale, .91);
@@ -603,7 +651,7 @@ function surroundings(trail, shape, seed, scale, ground, heightAt, wind) {
   const flowers = faceted(wildflowers, terrainMaterial);
   flowers.receiveShadow = true;
   group.add(flowers);
-  return { mesh: group, grassMaterial: blades.material };
+  return { mesh: group, grassMaterial: blades.material, rocks };
 }
 
 function branch(group, from, to, base, tip, rand, bark = ['#6d5033', '#795b3b', '#81623e', '#90704a']) {
@@ -829,15 +877,30 @@ function treeMesh({ key, dry }, { form, colors: shades }) {
 }
 
 function animalMesh({ form }) {
-  const group = new THREE.Group();
+  const model = new THREE.Group();
+  const body = new THREE.Group();
+  model.add(body);
+  const legs = [];
+  let neck;
   const rand = random(hash(`grove-${form}`));
-  const part = (colors, position, scale, detail = 1) => {
+  const part = (colors, position, scale, detail = 1, parent = body) => {
     const mesh = paint(new THREE.IcosahedronGeometry(1, detail), colors, rand);
     mesh.position.set(...position);
     mesh.scale.set(...scale);
-    group.add(mesh);
+    parent.add(mesh);
     return mesh;
   };
+  const leg = (colors, hip, footprint, radius, pad, offset, bend = 1, toes = colors) => {
+    const upper = paint(new THREE.CylinderGeometry(radius, radius * .70, 1, 6), colors, rand);
+    const lower = paint(new THREE.CylinderGeometry(radius * .70, radius * .47, 1, 6), colors, rand);
+    const foot = part(toes, [0, 0, 0], pad, 1, model);
+    model.add(upper, lower);
+    const rest = new THREE.Vector2(...footprint);
+    const pose = legPose(upper, lower, foot, new THREE.Vector3(...hip), rest, bend);
+    pose(rest.x, 0, rest.y, 0, body);
+    legs.push({ pose, rest, offset });
+  };
+  const walkingLeg = (side, front) => (side < 0 ? 0 : .5) + (front ? .75 : 0);
 
   // All models face local +Z. Each species has its own silhouette.
   const white = ['#f6f1e3', '#e0ddd0'];
@@ -851,8 +914,8 @@ function animalMesh({ form }) {
     for (const side of [-1, 1]) {
       part(fur, [side * .105, .68, .16], [.065, .25, .055]).rotation.z = -side * .14;
       part(pink, [side * .105, .69, .208], [.032, .17, .012]).rotation.z = -side * .14;
-      part(fur, [side * .15, .085, -.06], [.105, .085, .15]);
-      part(cream, [side * .085, .06, .22], [.06, .055, .10]);
+      leg(fur, [side * .15, .20, -.10], [side * .15, -.14], .078, [.075, .040, .12], 0, 1, cream);
+      leg(fur, [side * .095, .21, .16], [side * .092, .20], .044, [.05, .035, .08], .24, -1, cream);
       part(['#493c35'], [side * .105, .46, .328], [.021, .025, .015], 0);
     }
     part(cream, [0, .37, .34], [.10, .065, .055]);
@@ -869,7 +932,10 @@ function animalMesh({ form }) {
       part(white, [side * .104, .395, -.045], [.055, .054, .29]);
       part(black, [side * .105, .34, .23], [.052, .06, .042]);
       part(white, [side * .106, .26, .364], [.017, .017, .012], 0);
-      for (const z of [-.20, .16]) part(black, [side * .14, .09, z], [.066, .09, .08]);
+      for (const front of [false, true]) {
+        const z = front ? .17 : -.20;
+        leg(black, [side * .137, .21, z], [side * .147, z], .055, [.055, .036, .081], walkingLeg(side, front), front ? -1 : 1);
+      }
     }
   } else if (form === 'crane') {
     part(white, [0, .43, -.07], [.14, .125, .24]);
@@ -877,15 +943,17 @@ function animalMesh({ form }) {
       part(white, [side * .093, .46, -.10], [.068, .083, .19]).rotation.x = .12;
       part(black, [side * .081, .42, -.245], [.069, .068, .12]).rotation.x = .22;
       const x = side * .051;
-      branch(group, [x, .025, -.08], [x, .39, -.035], .015, .021, rand, black);
-      part(black, [x, .019, -.033], [.026, .019, .076]);
+      leg(black, [x, .39, -.035], [x, -.049], .022, [.023, .017, .078], side < 0 ? 0 : .5, -1);
     }
-    branch(group, [0, .45, .08], [0, .66, .16], .064, .038, rand, black);
-    branch(group, [0, .66, .16], [0, .81, .13], .04, .042, rand, black);
-    part(white, [0, .82, .155], [.072, .061, .085]);
-    part(['#c33e37'], [0, .868, .163], [.047, .027, .055]);
-    branch(group, [0, .805, .217], [0, .79, .375], .033, .002, rand, ['#8e8055', '#a99664']);
-    for (const side of [-1, 1]) part(black, [side * .06, .832, .195], [.013, .013, .013], 0);
+    neck = new THREE.Group();
+    neck.position.set(0, .45, .08);
+    body.add(neck);
+    branch(neck, [0, 0, 0], [0, .21, .08], .064, .038, rand, black);
+    branch(neck, [0, .21, .08], [0, .36, .05], .04, .042, rand, black);
+    part(white, [0, .37, .075], [.072, .061, .085], 1, neck);
+    part(['#c33e37'], [0, .418, .083], [.047, .027, .055], 1, neck);
+    branch(neck, [0, .355, .137], [0, .34, .295], .033, .002, rand, ['#8e8055', '#a99664']);
+    for (const side of [-1, 1]) part(black, [side * .06, .382, .115], [.013, .013, .013], 0, neck);
   } else if (form === 'frog') {
     const green = ['#499942', '#64b354', '#7bc35c'];
     const orange = ['#e47730', '#f09636'];
@@ -894,14 +962,11 @@ function animalMesh({ form }) {
     part(green, [0, .28, .18], [.31, .145, .19]);
     for (const side of [-1, 1]) {
       part(['#467aab', '#598bb8'], [side * .23, .13, -.03], [.085, .09, .18]);
-      part(green, [side * .29, .175, -.15], [.13, .095, .19]).rotation.y = side * .45;
-      part(green, [side * .21, .115, .20], [.062, .096, .085]).rotation.z = side * .45;
+      leg(green, [side * .24, .20, -.13], [side * .32, -.12], .095, [.075, .029, .104], 0, 1, orange);
+      leg(green, [side * .21, .18, .18], [side * .25, .26], .054, [.065, .025, .078], .21, -1, orange);
       part(green, [side * .19, .388, .213], [.12, .114, .10]);
       part(['#d34228', '#ed5631'], [side * .20, .407, .286], [.087, .085, .055]);
       part(black, [side * .20, .408, .337], [.042, .058, .012]);
-      for (const z of [-.12, .26]) for (const spread of [-1, 0, 1]) {
-        part(orange, [side * (z > 0 ? .25 : .35) + spread * .043, .025, z + (1 - Math.abs(spread)) * .041], [.035, .025, .07]).rotation.y = spread * .36;
-      }
     }
   } else if (form === 'elephant') {
     const grey = ['#8f8f95', '#9b9ba0', '#a7a7ac', '#85858b'];
@@ -913,10 +978,12 @@ function animalMesh({ form }) {
     for (const side of [-1, 1]) {
       part(grey, [side * .30, .46, .02], [.14, .18, .03]).rotation.z = -side * .08;
       part(light, [side * .30, .46, .02], [.09, .12, .02]).rotation.z = -side * .08;
-      part(grey, [side * .17, .14, .14], [.09, .17, .09]);
-      part(grey, [side * .15, .14, -.18], [.09, .17, .09]);
+      for (const front of [false, true]) {
+        const z = front ? .17 : -.22, x = side * (front ? .17 : .155);
+        leg(grey, [x, .28, z], [x, z], .094, [.079, .052, .083], walkingLeg(side, front), front ? -1 : 1);
+      }
     }
-    branch(group, [0, .46, .44], [0, .22, .80], .05, .022, rand, grey);
+    branch(body, [0, .46, .44], [0, .22, .80], .05, .022, rand, grey);
     for (const side of [-1, 1]) part(tusk, [side * .06, .42, .44], [.02, .035, .10], 0);
     for (const side of [-1, 1]) part(black, [side * .09, .56, .46], [.013, .013, .013], 0);
     part(grey, [0, .42, -.52], [.03, .06, .02], 0);
@@ -927,35 +994,49 @@ function animalMesh({ form }) {
     part(fur, [0, .62, .06], [.16, .18, .16]);
     part(cream, [0, .32, -.26], [.13, .16, .12]);
     for (const side of [-1, 1]) {
-      part(fur, [side * .14, .18, -.06], [.10, .22, .12]);
-      branch(group, [side * .14, .30, -.06], [side * .13, .05, .10], .05, .02, rand, fur);
-      part(fur, [side * .13, .03, .14], [.06, .03, .16], 0);
+      leg(fur, [side * .14, .33, -.08], [side * .13, .065], .086, [.058, .035, .15], 0);
       part(fur, [side * .16, .48, .18], [.05, .10, .04]);
       part(fur, [side * .14, .68, .02], [.035, .10, .03]).rotation.z = -side * .1;
     }
-    branch(group, [0, .34, -.32], [0, .16, -.72], .07, .015, rand, fur);
+    branch(body, [0, .34, -.32], [0, .16, -.72], .07, .015, rand, fur);
     for (const side of [-1, 1]) part(black, [side * .06, .64, .20], [.011, .011, .011], 0);
   } else if (form === 'polar-bear') {
-    const fur = ['#f2f0ea', '#e7e5dd', '#fbfaf5', '#dddcd3'];
-    part(fur, [0, .32, 0], [.34, .28, .52]);
-    part(fur, [0, .48, .30], [.20, .18, .18]);
-    part(fur, [0, .28, -.40], [.16, .16, .12]);
+    const fur = ['#eeeae1', '#f4f1e8', '#f7f5ed', '#e4dfd5'];
+    const shadowFur = ['#dcd8ce', '#e4e0d6', '#ede8de'];
+    const pads = ['#473e3b', '#64554a'];
+    part(fur, [0, .375, -.07], [.305, .265, .53], 2);
+    part(fur, [0, .423, .208], [.286, .257, .306], 2);
+    part(fur, [0, .37, -.38], [.255, .216, .225], 2);
+    part(shadowFur, [0, .235, -.10], [.245, .135, .37]);
+    part(fur, [0, .386, -.576], [.069, .064, .074]);
+    neck = new THREE.Group();
+    neck.position.set(0, .454, .295);
+    body.add(neck);
+    part(fur, [0, .002, .139], [.185, .132, .235], 2, neck).rotation.x = .18;
+    part(fur, [0, .023, .294], [.141, .116, .183], 2, neck).rotation.x = .07;
+    part(fur, [0, -.024, .417], [.098, .075, .132], 2, neck);
+    part(shadowFur, [0, -.057, .404], [.088, .045, .121], 1, neck);
+    part(black, [0, -.005, .532], [.057, .038, .026], 1, neck);
     for (const side of [-1, 1]) {
-      part(fur, [side * .18, .13, .14], [.09, .15, .10]);
-      part(fur, [side * .16, .13, -.20], [.10, .15, .10]);
-      part(fur, [side * .14, .56, .20], [.04, .05, .03], 0).rotation.z = -side * .15;
+      for (const front of [false, true]) {
+        const z = front ? .224 : -.31, x = side * (front ? .178 : .164);
+        leg(fur, [x, front ? .357 : .315, z], [x * 1.12, z], front ? .106 : .119,
+          [.091, .043, .115], walkingLeg(side, front), front ? -1 : 1, shadowFur);
+      }
+      part(fur, [side * .103, .109, .228], [.048, .05, .04], 1, neck).rotation.z = -side * .22;
+      part(pads, [side * .11, .113, .253], [.025, .030, .015], 1, neck);
+      part(black, [side * .118, .042, .386], [.017, .014, .012], 1, neck);
+      part(['#ece0ca'], [side * .122, .047, .393], [.005, .005, .004], 0, neck);
     }
-    for (const side of [-1, 1]) part(black, [side * .07, .50, .44], [.011, .011, .011], 0);
-    part(black, [0, .44, .50], [.03, .02, .03], 0);
   }
 
   // Keep the same overall size as the original rabbit without stretching silhouettes.
-  const bounds = new THREE.Box3().setFromObject(group, true);
+  const bounds = new THREE.Box3().setFromObject(model, true);
   const { x, y, z } = bounds.getSize(new THREE.Vector3());
-  const scale = .92 / Math.max(x, y, z);
-  group.scale.setScalar(scale);
-  group.position.y = -bounds.min.y * scale;
-  return new THREE.Group().add(group);
+  const scale = (form === 'polar-bear' ? 1.26 : .92) / Math.max(x, y, z);
+  model.scale.setScalar(scale);
+  model.position.y = -bounds.min.y * scale;
+  return { mesh: new THREE.Group().add(model), model, body, legs, form, neck };
 }
 
 function shadowTexture() {
@@ -1008,7 +1089,8 @@ export function createForest(container) {
   renderer.toneMappingExposure = 1.2;
   renderer.domElement.setAttribute('role', 'img');
   const describeAnimal = ({ name }) => {
-    renderer.domElement.setAttribute('aria-label', `Interactive 3D grove with your trees, ${name}, and a flock of birds`);
+    const features = pond ? 'a flock of birds, and a pond' : 'and a flock of birds';
+    renderer.domElement.setAttribute('aria-label', `Interactive 3D grove with your trees, ${name}, ${features}`);
   };
   container.append(renderer.domElement);
   const scene = new THREE.Scene();
@@ -1047,49 +1129,61 @@ export function createForest(container) {
   let seed = groveSeed();
   let shape = islandShape(random(seed));
   let groundTheme = regionFor(DEFAULT_REGION).ground ?? DEFAULT_GROUND;
-  let terrain = island(shape, random(seed ^ 0x9E3779B9), groundTheme);
-  let { path, trail } = makePath(random(seed ^ 0x85EBCA6B), groundTheme, terrain.heightAt, shape);
+  let { terrain, trail, path, pathHeight, pond, water } = makeLandscape(shape, seed, groundTheme);
   const ground = new THREE.Group();
   ground.add(terrain.mesh, path);
+  if (water) ground.add(water.mesh);
   let landScale = 1;
   const groundHeight = (x, z) => terrain.heightAt(x / landScale, z / landScale);
+  const walkHeight = (x, z) => Math.max(groundHeight(x, z), pathHeight(x / landScale, z / landScale)) + .005;
+  const clearPond = (x, z, margin) => !pond || (
+    pond.clears(x / landScale, z / landScale, margin / landScale)
+    && pond.clearsLanding(x / landScale, z / landScale, margin / landScale)
+  );
   const wind = {
     time: { value: 0 },
     strength: { value: 0 },
     direction: { value: new THREE.Vector2(.90, .43).normalize() },
   };
-  let decor = surroundings(trail, shape, seed ^ 0xC2B2AE35, landScale, groundTheme, groundHeight, wind);
+  let decor = surroundings(trail, shape, seed ^ 0xC2B2AE35, landScale, groundTheme, groundHeight, wind, pond);
   const birds = createFlock();
   scene.add(ground, decor.mesh, birds.mesh);
+  const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
   let animalProfile = regionFor(DEFAULT_REGION).animal;
   let animal = animalMesh(animalProfile);
-  scene.add(animal);
+  scene.add(animal.mesh);
   describeAnimal(animalProfile);
-  // The animal strolls along the winding path, starting on the camera-facing half.
-  const animalStartT = trail => {
-    const near = trail.getPoint(.22), far = trail.getPoint(.78);
-    return near.dot(home) > far.dot(home) ? .22 : .78;
-  };
-  let animalT = animalStartT(trail);
-  let animalDirection = 1;
-  let animalWalk = 0;
-  function placeAnimalAt(t, direction = 1, bob = 0) {
-    const point = trail.getPoint(t);
-    const height = terrain.heightAt(point.x, point.z);
-    animal.position.set(point.x * landScale, height + .044 + bob, point.z * landScale);
-    const tangent = trail.getTangent(t);
-    animal.rotation.y = Math.atan2(tangent.x * direction, tangent.z * direction);
+  let walk, animalLayout = null;
+  function resetAnimalTrail(trees = [], startAt) {
+    const nearStart = trail.getPointAt(.10).dot(home) > trail.getPointAt(.90).dot(home);
+    const canWalk = (x, z) => shape.contains(x, z, landScale, .95)
+      && clearPond(x, z, .31)
+      && trees.every(([tx, tz]) => (x - tx) ** 2 + (z - tz) ** 2 > .43 ** 2)
+      && decor.rocks.every(([rx, rz, r]) => (x - rx) ** 2 + (z - rz) ** 2 > (r + .16) ** 2);
+    walk = createAnimalWalk(trail, landScale, walkHeight, canWalk, nearStart, startAt);
+    walk(animal, 0, reducedMotion.matches);
   }
-  function placeAnimal() { placeAnimalAt(animalT, animalDirection); }
-  placeAnimal();
+  resetAnimalTrail();
   const shadow = new THREE.Mesh(new THREE.PlaneGeometry(16.4, 11.8), new THREE.MeshBasicMaterial({ map: shadowTexture(), transparent: true, depthWrite: false, toneMapped: false }));
   shadow.rotation.x = -Math.PI / 2;
   shadow.position.set(.36, -1.65, .27);
   scene.add(shadow);
 
   const sunBase = new THREE.Vector3();
+  const iceSky = new THREE.Color('#b9d5ed');
+  const iceNight = new THREE.Color('#1e3453');
+  const iceLight = new THREE.Color('#e3efff');
+  const iceBounce = new THREE.Color('#90adc8');
+  const iceTint = new THREE.Color();
   function applyLighting(hours, scale) {
     const light = lightingFor(hours);
+    if (groundTheme.frozen) {
+      const daylight = THREE.MathUtils.smoothstep(light.sunI, .45, 2.45);
+      light.sky.lerp(iceTint.copy(iceNight).lerp(iceSky, daylight), .72);
+      light.sun.lerp(iceLight, .65);
+      light.hemiSky.lerp(iceLight, daylight * .48);
+      light.hemiGround.lerp(iceBounce, daylight * .55);
+    }
     hemi.color.copy(light.hemiSky);
     hemi.groundColor.copy(light.hemiGround);
     hemi.intensity = light.hemi;
@@ -1111,22 +1205,24 @@ export function createForest(container) {
   function rebuildGround() {
     const dispose = node => node.traverse(child => child.geometry?.dispose());
     dispose(ground);
+    water?.dispose();
     decor.mesh.removeFromParent();
     dispose(decor.mesh);
     decor.grassMaterial.dispose();
-    terrain = island(shape, random(seed ^ 0x9E3779B9), groundTheme);
-    ({ path, trail } = makePath(random(seed ^ 0x85EBCA6B), groundTheme, terrain.heightAt, shape));
+    ({ terrain, trail, path, pathHeight, pond, water } = makeLandscape(shape, seed, groundTheme));
     ground.clear();
     ground.add(terrain.mesh, path);
+    if (water) ground.add(water.mesh);
     ground.scale.set(landScale, 1, landScale);
-    decor = surroundings(trail, shape, seed ^ 0xC2B2AE35, landScale, groundTheme, groundHeight, wind);
+    decor = surroundings(trail, shape, seed ^ 0xC2B2AE35, landScale, groundTheme, groundHeight, wind, pond);
     scene.add(decor.mesh);
+    describeAnimal(animalProfile);
+    animalLayout = null;
   }
 
   const planted = new Map();
   let lastTrees = [];
   let lastRegion = DEFAULT_REGION;
-  const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
   let frame = 0, previous = 0, lastRender = 0, dirty = true;
   let flightTime = 0;
   function request() {
@@ -1142,12 +1238,9 @@ export function createForest(container) {
     if (!reduced) {
       wind.time.value += step * (.65 + strength);
       flightTime += step;
-      animalT += animalDirection * ANIMAL_SPEED * step;
-      if (animalT >= 1) { animalT = 1; animalDirection = -1; }
-      else if (animalT <= 0) { animalT = 0; animalDirection = 1; }
-      animalWalk += ANIMAL_SPEED * step;
-      placeAnimalAt(animalT, animalDirection, Math.sin(animalWalk * TAU * 6) * .018);
+      walk(animal, step, false);
     }
+    water?.update(flightTime, strength, reduced);
     birds.update(flightTime, landScale, strength, reduced);
     let growing = false;
     for (const [key, tree] of planted) {
@@ -1178,6 +1271,7 @@ export function createForest(container) {
   }
   controls.addEventListener('change', () => { dirty = true; request(); });
   reducedMotion.addEventListener('change', () => {
+    walk(animal, 0, reducedMotion.matches);
     if (reducedMotion.matches) for (const tree of planted.values()) {
       tree.scale.setScalar(tree.userData.size);
     }
@@ -1208,12 +1302,12 @@ export function createForest(container) {
       const selectedRegion = regionFor(region);
       const species = selectedRegion.trees;
       if (selectedRegion.animal !== animalProfile) {
-        animal.removeFromParent();
-        animal.traverse(child => child.geometry?.dispose());
+        animal.mesh.removeFromParent();
+        animal.mesh.traverse(child => child.geometry?.dispose());
         animalProfile = selectedRegion.animal;
         animal = animalMesh(animalProfile);
-        scene.add(animal);
-        placeAnimal();
+        scene.add(animal.mesh);
+        walk(animal, 0, reducedMotion.matches);
         describeAnimal(animalProfile);
       }
       const nextGround = selectedRegion.ground ?? DEFAULT_GROUND;
@@ -1233,13 +1327,19 @@ export function createForest(container) {
       }
       if (scaleChanged || groundChanged) {
         rebuildGround();
-        animalT = animalStartT(trail);
-        animalDirection = 1;
-        animalWalk = 0;
-        placeAnimal();
+        if (groundChanged) applyLighting(hoursNow(), landScale);
         if (scaleChanged) resize();
       }
-      const positions = positionTrees(trees, landScale, pathClearance(trail, landScale), shape);
+      const clearTrail = pathClearance(trail, landScale);
+      const positions = positionTrees(trees, landScale, (x, z, margin) => (
+        clearTrail(x, z, margin) && clearPond(x, z, margin + .20)
+      ), shape);
+      const placements = [...positions.values()];
+      const layout = JSON.stringify(placements);
+      if (layout !== animalLayout) {
+        resetAnimalTrail(placements, animalLayout === null ? undefined : animal.mesh.position);
+        animalLayout = layout;
+      }
       for (const tree of planted.values()) tree.userData.size = 0;
       for (const spec of trees) {
         const [x, z] = positions.get(spec.key);
@@ -1299,10 +1399,6 @@ export function createForest(container) {
       try { localStorage.setItem(LANDSCAPE_KEY, String(seed)); } catch {}
       shape = islandShape(random(seed));
       rebuildGround();
-      animalT = animalStartT(trail);
-      animalDirection = 1;
-      animalWalk = 0;
-      placeAnimal();
       api.update(lastTrees, false, lastRegion);
     },
   };
