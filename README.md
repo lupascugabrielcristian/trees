@@ -1,5 +1,4 @@
-# Grove
-
+# Groove
 Grove is a local, single-user daily task manager that turns your progress into an interactive 3D forest. Trees stay in the grove across days, and the island and its winding path expand as you plant more.
 
 ## Getting started
