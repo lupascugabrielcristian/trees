@@ -119,9 +119,7 @@ app.innerHTML = `
   <main class="shell page">
     <section class="intro" aria-labelledby="page-title">
       <div>
-        <div class="eyebrow"><span></span> THE DAILY RITUAL</div>
         <h1 id="page-title">Your daily forest<span>.</span></h1>
-        <p>Small steps today. A little more forest tomorrow.</p>
       </div>
       <button type="button" class="primary-button" data-add>${icon('plus', 19)} New task</button>
     </section>

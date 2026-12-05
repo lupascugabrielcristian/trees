@@ -36,7 +36,7 @@ export function findPond(shape, trail, rand, camera) {
   }).sort((a, b) => b.score - a.score);
   // Leave room for the bank and favor the part of the island visible from the default camera.
   for (const size of [1, .84, .70]) for (const { x, z, angle, phase } of poses) {
-    const pond = outline(x, z, 1.16 * size, .65 * size, angle, phase);
+    const pond = outline(x, z, 1.30 * size, .73 * size, angle, phase);
     if (!pond.ring(1.38).every(([px, pz]) => shape.contains(px, pz, 1, .96))) continue;
     if (route.some(point => !pond.clears(point.x, point.z, .59))) continue;
     return { ...pond, ...landingSite(pond, camera) };
