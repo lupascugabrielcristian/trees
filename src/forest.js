@@ -1211,6 +1211,21 @@ export function createForest(container) {
   const iceLight = new THREE.Color('#e3efff');
   const iceBounce = new THREE.Color('#90adc8');
   const iceTint = new THREE.Color();
+  let weather = null; // { cloud: 0–100, code: WMO weather code }
+  function weatherProfile() {
+    if (!weather) return null;
+    const cloud = THREE.MathUtils.clamp((weather.cloud ?? 0) / 100, 0, 1);
+    const code = weather.code ?? 0;
+    const storm = code >= 95;
+    const rain = storm || (code >= 51 && code <= 67) || (code >= 80 && code <= 82);
+    const snow = (code >= 71 && code <= 77) || (code >= 85 && code <= 86);
+    const fog = code >= 45 && code <= 48;
+    const overcast = code === 3;
+    // Thicker clouds and precipitation close the sky in and soften the sun.
+    const dim = THREE.MathUtils.clamp(cloud * 0.65 + (rain ? 0.25 : 0) + (fog ? 0.25 : 0) + (storm ? 0.1 : 0), 0, 0.92);
+    const greyness = THREE.MathUtils.clamp(cloud * 0.45 + (overcast ? 0.15 : 0) + (fog ? 0.5 : 0) + (rain ? 0.25 : 0), 0, 1);
+    return { cloud, rain, snow, fog, dim, greyness };
+  }
   function applyLighting(hours, scale) {
     const light = lightingFor(hours);
     if (groundTheme.frozen) {
@@ -1219,6 +1234,19 @@ export function createForest(container) {
       light.sun.lerp(iceLight, .65);
       light.hemiSky.lerp(iceLight, daylight * .48);
       light.hemiGround.lerp(iceBounce, daylight * .55);
+    }
+    const wx = weatherProfile();
+    if (wx) {
+      const grey = new THREE.Color('#b8b6aa');
+      light.sky.lerp(grey, wx.greyness);
+      light.hemiSky.lerp(grey, wx.greyness * 0.85);
+      if (wx.snow) {
+        const white = new THREE.Color('#f0f4f4');
+        light.sky.lerp(white, 0.4);
+        light.hemiSky.lerp(white, 0.35);
+      }
+      light.sunI *= 1 - wx.dim;
+      light.hemi *= 1 + wx.cloud * 0.25;
     }
     hemi.color.copy(light.hemiSky);
     hemi.groundColor.copy(light.hemiGround);
@@ -1413,6 +1441,12 @@ export function createForest(container) {
     },
     setWind(strength) {
       wind.strength.value = THREE.MathUtils.clamp(strength, 0, 1);
+      dirty = true;
+      request();
+    },
+    setWeather(profile) {
+      weather = profile ?? null;
+      applyLighting(hoursNow(), landScale);
       dirty = true;
       request();
     },

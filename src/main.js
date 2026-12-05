@@ -32,6 +32,7 @@ const paths = {
   reset: '<path d="M3 12a9 9 0 1 1 2.4 6.1M3 5v7h7"/>',
   shuffle: '<path d="M2 18h1.4c1.3 0 2.5-.6 3.3-1.7l6.1-8.6c.8-1.1 2-1.7 3.3-1.7H22"/><path d="m18 2 4 4-4 4"/><path d="M2 6h1.9c1.5 0 2.9.9 3.6 2.2"/><path d="M22 18h-5.9c-1.3 0-2.6-.7-3.3-1.8l-.5-.8"/><path d="m18 14 4 4-4 4"/>',
   wind: '<path d="M3 8h11a2.5 2.5 0 1 0-2.4-3M2 12h17a2.5 2.5 0 1 1-2.4 3M5 16h6a2.5 2.5 0 1 1-2.4 3"/>',
+  cloud: '<path d="M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z"/>',
   check: '<path d="m5 12 4 4L19 6"/>',
   more: '<circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/>',
   flame: '<path d="M12 22c-4.1 0-7-2.6-7-6.4 0-3.4 2.6-5.2 3.1-7.1 1 1 1.4 2 1.6 3.1 2.2-2.4 3.3-5.2 2.8-9.1 4 3.8 6.5 8.3 6.5 12.8 0 4-2.9 6.7-7 6.7Z"/><path d="M12.1 22c-1.9 0-3.2-1.4-3.2-3.1 0-1.2.6-2.1 1.2-2.8.3.7.7 1.1 1.1 1.5.9-.9 1.4-2.1 1.4-3.4 1.7 1.4 2.5 2.9 2.5 4.5 0 1.9-1.2 3.3-3 3.3Z"/>',
@@ -230,6 +231,47 @@ const locationKey = 'grove-location';
 let locationName = '';
 try { locationName = localStorage.getItem(locationKey) ?? ''; } catch {}
 locationInput.value = locationName;
+
+const weatherKey = 'grove-weather';
+function applyWeather(profile) {
+  forest?.setWeather(profile ? { cloud: profile.cloud, code: profile.code } : null);
+}
+function cachedWeather() {
+  try {
+    const raw = localStorage.getItem(weatherKey);
+    if (!raw) return null;
+    const profile = JSON.parse(raw);
+    if (profile && Date.now() - profile.fetchedAt < 60 * 60 * 1000) return profile;
+  } catch {}
+  return null;
+}
+async function refreshWeather(city) {
+  city = city.trim();
+  if (!city) {
+    try { localStorage.removeItem(weatherKey); } catch {}
+    applyWeather(null);
+    return null;
+  }
+  const geoResponse = await fetch(`https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(city)}&count=1&language=en&format=json`);
+  if (!geoResponse.ok) throw new Error('Could not look up that city.');
+  const geoData = await geoResponse.json();
+  const place = geoData.results?.[0];
+  if (!place) throw new Error(`Couldn’t find “${city}”.`);
+  const weatherResponse = await fetch(`https://api.open-meteo.com/v1/forecast?latitude=${place.latitude}&longitude=${place.longitude}&current=weather_code,cloud_cover&timezone=auto`);
+  if (!weatherResponse.ok) throw new Error('Could not fetch the weather.');
+  const weatherData = await weatherResponse.json();
+  const current = weatherData.current ?? {};
+  const profile = {
+    city: place.name ?? city,
+    cloud: current.cloud_cover ?? 0,
+    code: current.weather_code ?? 0,
+    fetchedAt: Date.now(),
+  };
+  try { localStorage.setItem(weatherKey, JSON.stringify(profile)); } catch {}
+  applyWeather(profile);
+  return profile;
+}
+
 forest?.setWind(windStrength / 100);
 let savingSettings = false;
 const confirmDialog = document.querySelector('#confirm-dialog');
@@ -523,6 +565,8 @@ settingsForm.addEventListener('submit', async event => {
     if (nextLocation !== locationName) {
       locationName = nextLocation;
       try { localStorage.setItem(locationKey, locationName); } catch {}
+      const profile = await refreshWeather(locationName);
+      showToast(profile ? `Lighting tuned for ${profile.city}.` : 'Location cleared.', 'cloud');
     }
     settingsDialog.close();
   } catch (error) {
@@ -622,3 +666,8 @@ document.addEventListener('visibilitychange', refreshDay);
 setInterval(refreshDay, 30_000);
 renderSpecies();
 render(false);
+if (locationName) {
+  const cached = cachedWeather();
+  if (cached?.city === locationName) applyWeather(cached);
+  refreshWeather(locationName).catch(() => {});
+}
