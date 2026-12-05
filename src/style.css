@@ -202,6 +202,8 @@ h1, h2, .stat-value strong { font-family: var(--serif); font-weight: 560; }
 .settings-preview .legend-title { display: block; margin-bottom: 8px; border: 0; padding: 0; }
 .settings-preview .legend-items { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 7px; }
 .settings-preview .species-icon { background: color-mix(in srgb, var(--species-tint) 24%, #fdfdf7); color: color-mix(in srgb, var(--species-tint) 57%, #20352a); }
+.location-setting { margin-top: 15px; padding: 11px; border: 1px solid var(--line); border-radius: 9px; }
+.location-setting .location-note { margin: 0 0 10px; color: #5b6f5d; font-size: 12px; font-weight: 550; line-height: 1.5; }
 .wind-setting { margin-top: 15px; padding: 11px; border: 1px solid var(--line); border-radius: 9px; color: #3b5441; font-size: 12px; font-weight: 850; }
 .wind-setting-header { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .wind-setting label { display: flex; align-items: center; gap: 6px; }

@@ -49,15 +49,15 @@ function hoursNow() {
 
 // Lighting keyframes over a 24-hour cycle. Colors are final display values.
 const DAY_KEYS = [
-  { hour: 0,    sky: '#1a2136', sun: '#a9b8d6', sunI: 0.45, hemi: 0.32, hemiSky: '#20263c', hemiGround: '#0a0e1a', fill: 0.16, rim: 0.30 },
-  { hour: 5.5,  sky: '#39455f', sun: '#c4d0e6', sunI: 0.55, hemi: 0.45, hemiSky: '#2c3550', hemiGround: '#0c101c', fill: 0.20, rim: 0.40 },
-  { hour: 7,    sky: '#ffd9a0', sun: '#ff9c47', sunI: 1.50, hemi: 0.80, hemiSky: '#ffe0b0', hemiGround: '#4a3520', fill: 0.30, rim: 0.70 },
-  { hour: 10,   sky: '#dbe9ff', sun: '#ffe3b0', sunI: 2.40, hemi: 1.15, hemiSky: '#eef4ff', hemiGround: '#3f4a2d', fill: 0.40, rim: 1.05 },
-  { hour: 12.5, sky: '#eaf4ff', sun: '#fff4e0', sunI: 3.00, hemi: 1.30, hemiSky: '#ffffff', hemiGround: '#3f4a2d', fill: 0.45, rim: 1.30 },
-  { hour: 15,   sky: '#dfe9f8', sun: '#ffe0ab', sunI: 2.50, hemi: 1.18, hemiSky: '#eef4ff', hemiGround: '#3f4a2d', fill: 0.42, rim: 1.15 },
-  { hour: 18,   sky: '#ff9a66', sun: '#ff7c3d', sunI: 1.60, hemi: 0.82, hemiSky: '#ffc08a', hemiGround: '#3a271d', fill: 0.32, rim: 0.85 },
-  { hour: 20,   sky: '#2a3350', sun: '#8293bd', sunI: 0.70, hemi: 0.42, hemiSky: '#303a58', hemiGround: '#0b101d', fill: 0.22, rim: 0.55 },
-  { hour: 24,   sky: '#1a2136', sun: '#a9b8d6', sunI: 0.45, hemi: 0.32, hemiSky: '#20263c', hemiGround: '#0a0e1a', fill: 0.16, rim: 0.30 },
+  { hour: 0,    sky: '#1e2823', sun: '#b4b2a6', sunI: 0.45, hemi: 0.32, hemiSky: '#283029', hemiGround: '#0d120e', fill: 0.16, rim: 0.30 },
+  { hour: 5.5,  sky: '#39453c', sun: '#c9c6b8', sunI: 0.55, hemi: 0.45, hemiSky: '#39423a', hemiGround: '#10140f', fill: 0.20, rim: 0.40 },
+  { hour: 7,    sky: '#efe0bd', sun: '#ff9c47', sunI: 1.50, hemi: 0.80, hemiSky: '#f4e6c3', hemiGround: '#4a3520', fill: 0.30, rim: 0.70 },
+  { hour: 10,   sky: '#f2f0e2', sun: '#ffe3b0', sunI: 2.40, hemi: 1.15, hemiSky: '#f4f2e4', hemiGround: '#3f4a2d', fill: 0.40, rim: 1.05 },
+  { hour: 12.5, sky: '#f6f4e9', sun: '#fff4e0', sunI: 3.00, hemi: 1.30, hemiSky: '#faf9ee', hemiGround: '#3f4a2d', fill: 0.45, rim: 1.30 },
+  { hour: 15,   sky: '#f1efe0', sun: '#ffe0ab', sunI: 2.50, hemi: 1.18, hemiSky: '#f4f0e0', hemiGround: '#3f4a2d', fill: 0.42, rim: 1.15 },
+  { hour: 18,   sky: '#e6bf97', sun: '#ff7c3d', sunI: 1.60, hemi: 0.82, hemiSky: '#eccf9e', hemiGround: '#3a271d', fill: 0.32, rim: 0.85 },
+  { hour: 20,   sky: '#37433a', sun: '#9a978a', sunI: 0.70, hemi: 0.42, hemiSky: '#3b4439', hemiGround: '#0e120e', fill: 0.22, rim: 0.55 },
+  { hour: 24,   sky: '#1e2823', sun: '#b4b2a6', sunI: 0.45, hemi: 0.32, hemiSky: '#283029', hemiGround: '#0d120e', fill: 0.16, rim: 0.30 },
 ];
 
 // Sun sweeps east → west across the day, never dipping below the horizon.
@@ -1154,13 +1154,13 @@ export function createForest(container) {
   sun.shadow.bias = -.00035;
   sun.shadow.radius = 2;
   scene.add(sun);
-  const fill = new THREE.DirectionalLight('#cfe2ff', .1);
+  const fill = new THREE.DirectionalLight('#e9e6d6', .1);
   fill.position.set(5, 3.2, -4.2);
   scene.add(fill);
   const rim = new THREE.DirectionalLight('#fff6e8', 1.35);
   rim.position.set(-6.5, 4.5, -7.5);
   scene.add(rim);
-  scene.background = new THREE.Color('#eaf4ff');
+  scene.background = new THREE.Color('#f6f4e9');
 
   let seed = groveSeed();
   let shape = islandShape(random(seed));

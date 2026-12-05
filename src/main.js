@@ -176,6 +176,10 @@ app.innerHTML = `
       <label class="form-field">Geographic area<select id="region-select" name="region" aria-describedby="region-description">${Object.entries(REGIONS).map(([key, area]) => `<option value="${key}">${area.label}</option>`).join('')}</select></label>
       <p id="region-description">Changes the species in your grove, including trees you’ve already planted. Your tasks and progress stay the same.</p>
       <div class="settings-preview"><span class="legend-title">TREE SPECIES</span><div class="legend-items" id="region-preview" aria-live="polite"></div></div>
+      <div class="location-setting">
+        <p class="location-note">Grove looks up the current weather for this city and uses it to adjust the lighting in your 3D forest.</p>
+        <label class="form-field">Your city<input type="text" name="location" placeholder="e.g. Lisbon" autocomplete="off" maxlength="80" /></label>
+      </div>
       <div class="wind-setting" id="wind-setting">
         <div class="wind-setting-header">
           <label for="wind-strength">${icon('wind', 17)} Wind strength</label>
@@ -221,6 +225,11 @@ try {
   if (savedWind !== null && /^\d{1,3}$/.test(savedWind)) windInput.value = savedWind;
 } catch {}
 let windStrength = windInput.valueAsNumber;
+const locationInput = settingsForm.elements.location;
+const locationKey = 'grove-location';
+let locationName = '';
+try { locationName = localStorage.getItem(locationKey) ?? ''; } catch {}
+locationInput.value = locationName;
 forest?.setWind(windStrength / 100);
 let savingSettings = false;
 const confirmDialog = document.querySelector('#confirm-dialog');
@@ -408,6 +417,7 @@ document.addEventListener('click', event => {
   } else if (target.id === 'settings-button') {
     regionSelect.value = region;
     windInput.value = windStrength;
+    locationInput.value = locationName;
     renderRegionPreview();
     renderWindValue();
     settingsStatus.hidden = true;
@@ -491,6 +501,7 @@ settingsForm.addEventListener('submit', async event => {
   const next = regionSelect.value;
   const regionChanged = next !== region;
   const nextWind = windInput.valueAsNumber;
+  const nextLocation = locationInput.value.trim();
   savingSettings = true;
   const controls = [...settingsForm.elements];
   controls.forEach(control => { control.disabled = true; });
@@ -508,6 +519,10 @@ settingsForm.addEventListener('submit', async event => {
       windStrength = nextWind;
       forest?.setWind(windStrength / 100);
       try { localStorage.setItem(windKey, String(windStrength)); } catch {}
+    }
+    if (nextLocation !== locationName) {
+      locationName = nextLocation;
+      try { localStorage.setItem(locationKey, locationName); } catch {}
     }
     settingsDialog.close();
   } catch (error) {
