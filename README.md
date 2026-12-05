@@ -3,7 +3,7 @@ Grove is a local, single-user daily task manager that turns your progress into a
 
 ## Getting started
 
-You’ll need **Node.js 24** (recommended) or **Node.js 22.13 or later** with npm. Grove uses Node’s built-in SQLite module, so you don’t need to install a separate database server.
+You’ll need **Node.js 24** (recommended) or **Node.js 22.12 or later** with npm. Grove stores its data in your browser, so you don’t need a database server.
 
 From the project folder, run:
 
@@ -28,24 +28,24 @@ Open [http://localhost:5173](http://localhost:5173), or use the URL printed in y
 
 ## Storage and backups
 
-Grove saves your tasks, progress, and geographic area in `grove.db` at the project root. No account is required.
+Grove saves your tasks, progress, and geographic area in your browser using IndexedDB. No account is required, and nothing is sent to a server.
 
-- **Database → Download .db** exports a SQLite backup.
-- **Database → Load database** restores a Grove backup. It replaces the current grove after you confirm, so download a backup first if you want to keep both.
+- **Backup → Download backup** exports a JSON file (`grove.json`).
+- **Backup → Load backup** restores a Grove backup. It replaces the current grove after you confirm, so download a backup first if you want to keep both.
 
-If startup reports that `grove.db` is damaged, stop the server and copy the damaged file somewhere safe before replacing it with a known-good Grove backup. Git treats `grove.db` as binary: if both branches changed it, keep a backup of each version and choose one for the merge rather than combining their contents.
+Your grove lives in this browser, so clearing site data or using a different browser or device means starting fresh. Download a backup to keep a copy you can restore.
 
 Grove is meant to run locally. It does not have user accounts or authentication, so don’t expose it to the public internet.
 
 ## Development
 
-The interface uses vanilla JavaScript and CSS, the forest uses Three.js, and Vite serves the app and its local SQLite API.
+The interface uses vanilla JavaScript and CSS, the forest uses Three.js, and Vite serves the app. Data is stored in the browser with IndexedDB.
 
 | Command | Purpose |
 | --- | --- |
 | `npm run dev` | Start the local development server. |
 | `npm test` | Run the task-model and database startup tests. |
 | `npm run build` | Build the frontend into `dist/`. |
-| `npm run preview` | Serve the built app locally with the SQLite API. Run the build first. |
+| `npm run preview` | Serve the built app locally. Run the build first. |
 
-Use `npm run preview` rather than opening `dist/index.html` directly if you want SQLite saving and backups to work.
+Use `npm run preview` rather than opening `dist/index.html` directly so browser storage works reliably.

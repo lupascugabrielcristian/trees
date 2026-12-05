@@ -24,7 +24,7 @@ jobs:
       - name: Setup Node
         uses: actions/setup-node@v4
         with:
-          # Grove needs Node 22.13+ (built-in node:sqlite); Vite 7 needs Node 22.12+.
+          # Vite 7 needs Node 22.12+; Node 24 is recommended.
           node-version: 24
           cache: npm
 

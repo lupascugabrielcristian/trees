@@ -80,7 +80,7 @@ try {
   const cached = cacheRegion();
   if (isRegion(cached)) region = cached;
   tasks ??= loadTasks(now);
-  databaseError = 'SQLite is unavailable. Changes are kept in this browser until they can be saved.';
+  databaseError = 'Browser storage is unavailable. Changes are kept in this browser until they can be saved.';
 }
 let completedOpen = false;
 let modalType = 'daily';
@@ -111,7 +111,7 @@ app.innerHTML = `
       <div class="header-right">
         <span class="header-date">${icon('calendar', 17)} <span id="header-date-label">${longDate.format(dateOf(now))}</span></span>
         <button type="button" class="help-button" id="settings-button" aria-label="Settings" title="Settings">${icon('settings', 17)} <span>Settings</span></button>
-        <button type="button" class="help-button" id="database-button" aria-label="Database" title="Database">${icon('database', 17)} <span>Database</span></button>
+        <button type="button" class="help-button" id="database-button" aria-label="Backup" title="Backup">${icon('database', 17)} <span>Backup</span></button>
         <button type="button" class="help-button" id="help-button" aria-label="How it works" title="How it works">${icon('help', 17)} <span>How it works</span></button>
       </div>
     </div>
@@ -166,7 +166,7 @@ app.innerHTML = `
   </dialog>
   <dialog class="dialog" id="help-dialog">
     <div class="dialog-header"><div><div class="eyebrow"><span></span> THE DAILY RITUAL</div><h2>How Grove works</h2></div>${iconButton('x', 'Close', 'data-close')}</div>
-    <p>Finish small tasks to build a forest of your own. Everything you plant stays in your grove across days and is saved to the project’s SQLite database.</p>
+    <p>Finish small tasks to build a forest of your own. Everything you plant stays in your grove across days and is saved in your browser.</p>
     <div class="guide-types" id="guide-species"></div>
     <div class="dialog-actions spread"><button type="button" class="secondary-button" id="clear-examples">Clear example tasks</button><button type="button" class="primary-button" data-close>Got it</button></div>
   </dialog>
@@ -188,11 +188,11 @@ app.innerHTML = `
     </form>
   </dialog>
   <dialog class="dialog" id="database-dialog" aria-labelledby="database-title">
-    <div class="dialog-header"><div><div class="eyebrow"><span></span> KEEP YOUR GROVE</div><h2 id="database-title">Grove database</h2></div>${iconButton('x', 'Close', 'data-close')}</div>
-    <p>Your tasks and trees are saved in <code>grove.db</code> in this project. Download a backup or load another Grove database.</p>
+    <div class="dialog-header"><div><div class="eyebrow"><span></span> KEEP YOUR GROVE</div><h2 id="database-title">Backup</h2></div>${iconButton('x', 'Close', 'data-close')}</div>
+    <p>Your tasks and trees are saved in this browser. Download a backup or load another Grove backup.</p>
     <p class="database-status" id="database-status" role="status"></p>
-    <input type="file" id="database-file" accept=".db,.sqlite,.sqlite3,application/vnd.sqlite3" hidden />
-    <div class="dialog-actions spread"><button type="button" class="secondary-button" id="load-database">Load database</button><button type="button" class="primary-button" id="download-database">Download .db</button></div>
+    <input type="file" id="database-file" accept=".json,application/json" hidden />
+    <div class="dialog-actions spread"><button type="button" class="secondary-button" id="load-database">Load backup</button><button type="button" class="primary-button" id="download-database">Download backup</button></div>
   </dialog>
   <dialog class="dialog" id="confirm-dialog">
     <div class="dialog-header"><h2 id="confirm-title"></h2>${iconButton('x', 'Close', 'data-close')}</div>
@@ -299,7 +299,7 @@ function persist() {
       if (JSON.stringify(tasks) === snapshot) unsynced(false);
       databaseError = '';
     } catch {
-      databaseError = 'SQLite save failed. Your changes are still in this browser.';
+      databaseError = 'Saving failed. Your changes are still in this browser.';
       showToast(databaseError, 'database');
     }
   });
@@ -524,7 +524,7 @@ databaseFile.addEventListener('change', () => {
   databaseFile.value = '';
   if (!file) return;
   openConfirm('Load this grove?', `“${file.name}” will replace the current tasks and trees. Download a backup first if you want to keep them.`, async () => {
-    databaseStatus.textContent = 'Loading database…';
+    databaseStatus.textContent = 'Loading backup…';
     const buttons = [...databaseDialog.querySelectorAll('button')];
     buttons.forEach(button => { button.disabled = true; });
     const keepOpen = event => event.preventDefault();
@@ -543,7 +543,7 @@ databaseFile.addEventListener('change', () => {
       completedOpen = false;
       render(false);
       databaseDialog.close();
-      showToast('Grove loaded from SQLite.', 'database');
+      showToast('Grove loaded.', 'database');
     } catch (error) { databaseStatus.textContent = error.message; }
     finally {
       databaseDialog.removeEventListener('cancel', keepOpen);

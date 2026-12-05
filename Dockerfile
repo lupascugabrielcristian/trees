@@ -11,10 +11,8 @@ COPY . .
 RUN npm run build
 
 ENV NODE_ENV=production
-# grove.db lives outside the app directory so it can persist on a mounted volume.
-ENV GROVE_DB=/data/grove.db
 
 EXPOSE 4173
 
-# `npm start` runs `vite preview`, which serves dist/ and the /api/grove SQLite API.
+# `npm start` runs `vite preview`, which serves the built app.
 CMD ["npm", "run", "start"]
