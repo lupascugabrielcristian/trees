@@ -92,7 +92,7 @@ function landingSite(pond, camera) {
 function landing({ x0, z0, x1, z1, length, yaw }, terrainHeight, frozen) {
   const group = new THREE.Group();
   const deck = Math.max(terrainHeight(x0, z0) + .032, WATER_LEVEL + .09);
-  const wood = frozen ? ['#9b9489', '#a59d90', '#8d877f', '#b4aca0'] : ['#b2a08a', '#bcaa94', '#9d8b76', '#c2b19a'];
+  const wood = frozen ? ['#8c857b', '#958d82', '#7f7a72', '#a29b90'] : ['#a0907c', '#a99985', '#8d7d6a', '#af9f8b'];
   const timbers = wood.map(color => new THREE.MeshStandardMaterial({ color, roughness: 1 }));
   for (let i = 0; i < 6; i++) {
     const t = (i + .5) / 6;
