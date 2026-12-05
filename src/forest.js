@@ -191,6 +191,41 @@ function faceted(triangles, material = flatMaterial) {
   return new THREE.Mesh(geometry, material);
 }
 
+// Like `faceted`, but shares the vertices where triangles meet and averages their colours and normals, so the
+// ground surface rolls smoothly between facets instead of showing a hard crease at every shared edge.
+function smoothSheet(triangles, material) {
+  const positions = [], colors = [], index = [];
+  const vertex = new Map(), sums = new Map();
+  const key = p => `${p[0].toFixed(4)}|${p[1].toFixed(4)}|${p[2].toFixed(4)}`;
+  for (const [a, b, c, color] of triangles) {
+    for (const p of [a, b, c]) {
+      const id = key(p);
+      let i = vertex.get(id);
+      if (i === undefined) {
+        i = positions.length / 3;
+        vertex.set(id, i);
+        positions.push(p[0], p[1], p[2]);
+        sums.set(id, [0, 0, 0, 0]);
+      }
+      const sum = sums.get(id);
+      sum[0] += color.r; sum[1] += color.g; sum[2] += color.b; sum[3] += 1;
+      index.push(i);
+    }
+  }
+  for (const [id, [r, g, b, count]] of sums) {
+    const i = vertex.get(id);
+    colors[i * 3] = r / count;
+    colors[i * 3 + 1] = g / count;
+    colors[i * 3 + 2] = b / count;
+  }
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+  geometry.setIndex(index);
+  geometry.computeVertexNormals();
+  return new THREE.Mesh(geometry, material);
+}
+
 function paint(geometry, colors, rand) {
   const shape = geometry.index ? geometry.toNonIndexed() : geometry;
   if (shape !== geometry) geometry.dispose();
@@ -311,7 +346,7 @@ function shoreClip(facet, outer) {
 
 // The grassy top of the island as a sheet of small, irregular facets that meet the cliff's top edge exactly.
 function meadow(shape, outer, rand, ground, pond) {
-  const spacing = .34, noise = noiseField(rand), tilt = .49, cos = Math.cos(tilt), sin = Math.sin(tilt);
+  const spacing = .52, noise = noiseField(rand), tilt = .49, cos = Math.cos(tilt), sin = Math.sin(tilt);
   // The cliff's top edge is the shore. Shore edges are divided evenly so the facets beside them are not slivers.
   const shore = [];
   for (let i = 0; i < outer.length; i++) {
@@ -453,7 +488,8 @@ function island(shape, rand, ground, pond, route) {
 
   const facets = meadow(shape, outer, rand, ground, pond);
   const { material, texture } = coatTerrain(terrainMaterial, route, ground);
-  const turf = faceted(facets, material);
+  material.flatShading = false;
+  const turf = smoothSheet(facets, material);
   turf.receiveShadow = true;
   group.add(turf);
   return {
