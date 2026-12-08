@@ -213,7 +213,7 @@ app.innerHTML = `
     <p>Your tasks and trees are saved in this browser. Download a backup or load another Grove backup.</p>
     <p class="database-status" id="database-status" role="status"></p>
     <input type="file" id="database-file" accept=".json,application/json" hidden />
-    <div class="dialog-actions spread"><button type="button" class="secondary-button" id="load-database">Load backup</button><button type="button" class="secondary-button" id="cloud-backup" hidden>Save backup to cloud</button><button type="button" class="primary-button" id="download-database">Download backup</button></div>
+    <div class="dialog-actions spread"><button type="button" class="secondary-button" id="load-database">Load</button><button type="button" class="secondary-button" id="cloud-backup" hidden>Save</button><button type="button" class="primary-button" id="download-database">Download backup</button></div>
   </dialog>
   <dialog class="dialog" id="confirm-dialog">
     <div class="dialog-header"><h2 id="confirm-title"></h2>${iconButton('x', 'Close', 'data-close')}</div>
