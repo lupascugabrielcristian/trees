@@ -2,9 +2,10 @@ import '@fontsource-variable/manrope';
 import '@fontsource-variable/fraunces';
 import './style.css';
 import { createForest } from './forest.js';
-import { readGrove, writeGrove, writeRegion, importGrove, downloadGrove } from './database.js';
+import { readGrove, writeGrove, writeRegion, importGrove, downloadGrove, exportGrove } from './database.js';
 import { DEFAULT_REGION, REGIONS, isRegion, regionFor } from './regions.js';
 import { TYPES, dateKey, dateOf, shiftDay, dayGap, inDay, isComplete, tasksForDay, treesFor, streakFor, loadTasks, saveTasks, toggleMark } from './tasks.js';
+import { login, logout, register, watchAuth, sendLoginLink, isLoginLink, completeLoginLink, saveCloudBackup } from './auth.js';
 
 const paths = {
   sprout: '<path d="M12 21v-8m0 3C6 16 3 13 3 7c6 0 9 3 9 9Zm0-3c0-6 3-9 9-9 0 6-3 9-9 9Z"/>',
@@ -40,6 +41,7 @@ const paths = {
   x: '<path d="m6 6 12 12M18 6 6 18"/>',
   pencil: '<path d="m4 16-1 5 5-1L20 8a2.8 2.8 0 0 0-4-4L4 16Zm10-10 4 4"/>',
   trash: '<path d="M3 6h18m-2 0-1 14H6L5 6m4 0V3h6v3m-5 4v6m4-6v6"/>',
+  user: '<circle cx="12" cy="8" r="4"/><path d="M5 21a7 7 0 0 1 14 0"/>',
 };
 const icon = (name, size = 20) => `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths[name]}</svg>`;
 const treeFor = type => regionFor(region).trees[type];
@@ -114,6 +116,7 @@ app.innerHTML = `
         <button type="button" class="help-button" id="settings-button" aria-label="Settings" title="Settings">${icon('settings', 17)} <span>Settings</span></button>
         <button type="button" class="help-button" id="database-button" aria-label="Backup" title="Backup">${icon('database', 17)} <span>Backup</span></button>
         <button type="button" class="help-button" id="help-button" aria-label="How it works" title="How it works">${icon('help', 17)} <span>How it works</span></button>
+        <button type="button" class="help-button" id="login-button" aria-label="Log in" title="Log in">${icon('user', 17)} <span>Log in</span></button>
       </div>
     </div>
   </header>
@@ -151,6 +154,19 @@ app.innerHTML = `
     <section class="stats" aria-label="Forest statistics" id="stats"></section>
     <footer class="footer"><span>${icon('sprout', 15)} A little growth every day.</span><span>GROVE <i></i> YOUR HABIT GARDEN</span></footer>
   </main>
+  <dialog class="dialog" id="login-dialog" aria-labelledby="login-title">
+    <form id="login-form">
+      <div class="dialog-header"><div><div class="eyebrow"><span></span> WELCOME BACK</div><h2 id="login-title">Log in</h2></div>${iconButton('x', 'Close', 'data-close')}</div>
+      <p id="login-description">Sign in with your email and password.</p>
+      <div class="login-fields">
+        <label class="form-field">Email<input type="email" name="email" required autocomplete="username" /></label>
+        <label class="form-field" id="login-password-field">Password<input type="password" name="password" required autocomplete="current-password" /></label>
+      </div>
+      <p id="login-status" role="status" hidden></p>
+      <div class="dialog-actions spread"><button type="button" class="secondary-button" id="toggle-register">Create account</button><button type="submit" class="primary-button" id="login-submit">Log in</button></div>
+      <button type="button" class="text-add" id="toggle-email-link">Email me a sign-in link</button>
+    </form>
+  </dialog>
   <dialog class="dialog" id="task-dialog">
     <form id="task-form">
       <div class="dialog-header"><div><div class="eyebrow"><span></span> PLANT SOMETHING</div><h2 id="form-title">New task</h2></div>${iconButton('x', 'Close', 'data-close')}</div>
@@ -280,6 +296,99 @@ const databaseFile = document.querySelector('#database-file');
 const databaseStatus = document.querySelector('#database-status');
 const form = document.querySelector('#task-form');
 const taskBody = document.querySelector('#task-body');
+const loginDialog = document.querySelector('#login-dialog');
+const loginForm = document.querySelector('#login-form');
+const loginStatus = document.querySelector('#login-status');
+const loginButton = document.querySelector('#login-button');
+let currentUser = null;
+let registering = false;
+let emailLinkMode = false;
+let completingLink = isLoginLink();
+function setRegistering(value) {
+  registering = value;
+  emailLinkMode = false;
+  document.querySelector('#login-password-field').hidden = false;
+  loginForm.elements.password.required = true;
+  document.querySelector('#toggle-register').hidden = false;
+  document.querySelector('#toggle-email-link').hidden = false;
+  document.querySelector('#toggle-email-link').textContent = 'Email me a sign-in link';
+  document.querySelector('#login-title').textContent = value ? 'Create account' : 'Log in';
+  document.querySelector('#login-description').textContent = value ? 'Create an account with your email and password.' : 'Sign in with your email and password.';
+  document.querySelector('#toggle-register').textContent = value ? 'Back to log in' : 'Create account';
+  document.querySelector('#login-submit').textContent = value ? 'Create account' : 'Log in';
+  loginForm.elements.password.autocomplete = value ? 'new-password' : 'current-password';
+  loginForm.elements.password.value = '';
+  loginStatus.hidden = true;
+}
+function setEmailLinkMode(completing = false) {
+  registering = false;
+  emailLinkMode = true;
+  document.querySelector('#login-title').textContent = completing ? 'Finish signing in' : 'Email sign-in';
+  document.querySelector('#login-description').textContent = completing ? 'Enter the email address you used to request this link.' : 'We’ll email you a link to sign in or create an account.';
+  document.querySelector('#login-password-field').hidden = true;
+  loginForm.elements.password.required = false;
+  loginForm.elements.password.value = '';
+  document.querySelector('#toggle-register').hidden = true;
+  document.querySelector('#toggle-email-link').hidden = completing;
+  document.querySelector('#toggle-email-link').textContent = 'Back to log in';
+  document.querySelector('#login-submit').textContent = completing ? 'Finish sign-in' : 'Send link';
+  loginStatus.hidden = true;
+}
+watchAuth(user => {
+  currentUser = user;
+  const label = user ? 'Log out' : 'Log in';
+  loginButton.querySelector('span').textContent = label;
+  loginButton.setAttribute('aria-label', label);
+  loginButton.title = user ? `Log out (${user.email})` : label;
+  document.querySelector('#cloud-backup').hidden = !user;
+});
+
+loginForm.addEventListener('submit', async event => {
+  event.preventDefault();
+  const submit = loginForm.querySelector('[type="submit"]');
+  submit.disabled = true;
+  loginStatus.hidden = true;
+  try {
+    const email = loginForm.elements.email.value.trim();
+    if (emailLinkMode && !completingLink) {
+      await sendLoginLink(email);
+      try { localStorage.setItem('grove-login-email', email); } catch { /* Ask for the email when the link is opened. */ }
+      loginStatus.textContent = 'Check your email for your sign-in link.';
+      loginStatus.hidden = false;
+      return;
+    }
+    if (completingLink) {
+      await completeLoginLink(email);
+      try { localStorage.removeItem('grove-login-email'); } catch { /* Storage is optional. */ }
+      completingLink = false;
+      history.replaceState(null, '', new URL(import.meta.env.BASE_URL, window.location.origin).pathname);
+    } else {
+      const authenticate = registering ? register : login;
+      await authenticate(email, loginForm.elements.password.value);
+    }
+    loginDialog.close();
+    showToast(registering ? 'Your account is ready.' : 'You are logged in.');
+  } catch (error) {
+    loginStatus.textContent = error.code === 'auth/network-request-failed'
+      ? 'Could not connect. Please check your internet connection.'
+      : error.code === 'auth/email-already-in-use' ? 'An account already uses this email. Please log in instead.'
+      : error.code === 'auth/weak-password' ? 'Please choose a stronger password.'
+      : error.code === 'auth/invalid-email' ? 'Please enter a valid email address.'
+      : emailLinkMode && error.code ? 'Could not complete email sign-in. Please check the link and try again.'
+      : registering && error.code ? 'Could not create your account. Please check your details and try again.'
+      : error.code ? 'Unable to log in. Check your email and password and try again.' : error.message;
+    loginStatus.hidden = false;
+  } finally {
+    submit.disabled = false;
+  }
+});
+loginDialog.addEventListener('close', () => loginForm.reset());
+if (completingLink) {
+  setEmailLinkMode(true);
+  try { loginForm.elements.email.value = localStorage.getItem('grove-login-email') ?? ''; } catch { /* Email can be entered manually. */ }
+  loginDialog.showModal();
+  loginForm.elements.email.focus();
+}
 
 let renderedDay;
 function renderTasks() {
@@ -392,9 +501,10 @@ function showToast(message, name = 'sprout') {
   toastTimer = setTimeout(() => node.classList.remove('visible'), 3200);
 }
 
-function openConfirm(title, message, callback) {
+function openConfirm(title, message, callback, action = 'Remove') {
   document.querySelector('#confirm-title').textContent = title;
   document.querySelector('#confirm-copy').textContent = message;
+  document.querySelector('#confirm-action').textContent = action;
   confirmHandler = callback;
   confirmDialog.showModal();
 }
@@ -444,6 +554,12 @@ document.addEventListener('click', event => {
   if (target.matches('[data-add]')) openForm();
   else if (target.matches('[data-close]')) target.closest('dialog')?.close();
   else if (target.matches('[data-type]')) setType(target.dataset.type);
+  else if (target.id === 'login-button') {
+    if (currentUser) logout().then(() => showToast('You are logged out.')).catch(() => showToast('Could not log out. Please try again.'));
+    else { completingLink ? setEmailLinkMode(true) : setRegistering(false); loginDialog.showModal(); loginForm.elements.email.focus(); }
+  }
+  else if (target.id === 'toggle-register') setRegistering(!registering);
+  else if (target.id === 'toggle-email-link') emailLinkMode ? setRegistering(false) : setEmailLinkMode();
   else if (target.id === 'previous-day') changeDay(shiftDay(selectedDay, -1));
   else if (target.id === 'next-day') changeDay(shiftDay(selectedDay, 1));
   else if (target.id === 'back-today') { changeDay(now); document.querySelector('#previous-day').focus(); }
@@ -469,6 +585,26 @@ document.addEventListener('click', event => {
     databaseDialog.showModal();
   } else if (target.id === 'load-database') {
     databaseFile.click();
+  } else if (target.id === 'cloud-backup' && currentUser) {
+    const userId = currentUser.uid;
+    openConfirm('Save cloud backup?', 'This replaces your previous cloud backup for this account. Your local grove will not change.', async () => {
+      target.disabled = true;
+      databaseStatus.textContent = 'Saving cloud backup…';
+      try {
+        await pendingSave;
+        if (databaseError || unsynced()) {
+          const snapshot = JSON.stringify(tasks);
+          await writeGrove(JSON.parse(snapshot));
+          if (JSON.stringify(tasks) === snapshot) unsynced(false);
+          databaseError = '';
+        }
+        const backup = await exportGrove();
+        await saveCloudBackup(backup, userId);
+        databaseStatus.textContent = 'Cloud backup saved.';
+      } catch {
+        databaseStatus.textContent = 'Cloud backup failed. Check your connection and Firebase Storage setup, then try again.';
+      } finally { target.disabled = false; }
+    }, 'Save backup');
   } else if (target.id === 'download-database') {
     target.disabled = true;
     (async () => {

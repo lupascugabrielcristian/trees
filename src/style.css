@@ -197,6 +197,8 @@ h1, h2, .stat-value strong { font-family: var(--serif); font-weight: 560; }
 .form-dates > * { flex: 1; }
 .dialog-actions { display: flex; justify-content: flex-end; align-items: center; gap: 8px; margin-top: 19px; }
 .dialog-actions.spread { justify-content: space-between; }
+.database-actions { justify-content: space-between; }
+.database-actions button { min-width: 0; padding-inline: 10px; font-size: 11px; }
 #settings-dialog #region-description { margin: 9px 0 15px; }
 .settings-preview { padding: 11px; border: 1px solid var(--line); border-radius: 9px; }
 .settings-preview .legend-title { display: block; margin-bottom: 8px; border: 0; padding: 0; }
@@ -210,6 +212,8 @@ h1, h2, .stat-value strong { font-family: var(--serif); font-weight: 560; }
 .wind-setting span { font-variant-numeric: tabular-nums; }
 .wind-setting input { display: block; width: 100%; height: 26px; margin: 4px 0 0; cursor: pointer; accent-color: #527b58; }
 #settings-status { margin: 10px 0 0; color: #954f44; }
+.login-fields { display: grid; gap: 12px; }
+#login-status { margin: 10px 0 0; color: #954f44; }
 .guide-types { display: grid; gap: 7px; }
 .guide-types > div { display: flex; align-items: center; gap: 9px; padding: 7px; border: 1px solid #edf0e7; border-radius: 9px; }
 .guide-types strong, .guide-types small { display: block; }

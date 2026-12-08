@@ -35,7 +35,29 @@ Grove saves your tasks, progress, and geographic area in your browser using Inde
 
 Your grove lives in this browser, so clearing site data or using a different browser or device means starting fresh. Download a backup to keep a copy you can restore.
 
-Grove is meant to run locally. It does not have user accounts or authentication, so don’t expose it to the public internet.
+Grove is meant to run locally. Firebase login does not protect the SQLite API or its data, so don’t expose it to the public internet.
+
+## Firebase login
+
+Enable **Email/Password** in Firebase Authentication. Add your web app's Firebase configuration to a local `.env.local` file:
+
+```env
+VITE_FIREBASE_API_KEY=your-api-key
+VITE_FIREBASE_AUTH_DOMAIN=your-project.firebaseapp.com
+VITE_FIREBASE_PROJECT_ID=your-project-id
+VITE_FIREBASE_APP_ID=your-app-id
+VITE_FIREBASE_STORAGE_BUCKET=your-project.firebasestorage.app
+```
+
+Restart the development server after changing the file. Firebase web configuration is included in the frontend and is not a secret. Use the login dialog to sign in or create an account.
+
+For passwordless login, also enable **Email link (passwordless sign-in)** in Firebase Authentication's Email/Password provider. Add the app's domain under Authentication → Settings → Authorized domains (including `localhost` for local development if needed). Users can request a sign-in link from the login dialog; opening it on another device requires entering the same email address. Email-link sign-in can also create a Firebase account.
+
+### Cloud backups
+
+Set up Cloud Storage for Firebase in the Firebase console (Firebase may require a billing plan), and set `VITE_FIREBASE_STORAGE_BUCKET` to your bucket name. Publish the rules in `storage.rules` to that bucket using the Firebase console's Storage → Rules page. These rules restrict each backup to its authenticated owner; do not use public/test-mode rules for personal data.
+
+Once signed in, choose **Database → Save backup to cloud**. Each save replaces the account's previous cloud backup; it does not automatically sync data or change the local grove. Cloud restore is not yet available in the app.
 
 ## Development
 
