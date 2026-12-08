@@ -601,8 +601,10 @@ document.addEventListener('click', event => {
         const backup = await exportGrove();
         await saveCloudBackup(backup, userId);
         databaseStatus.textContent = 'Cloud backup saved.';
-      } catch {
-        databaseStatus.textContent = 'Cloud backup failed. Check your connection and Firebase Storage setup, then try again.';
+      } catch (error) {
+        console.error('Cloud backup failed:', error);
+        const detail = error?.code ? `${error.code}: ${error.message}` : error?.message;
+        databaseStatus.textContent = `Cloud backup failed. ${detail || 'Check your connection and Firebase Storage setup, then try again.'}`;
       } finally { target.disabled = false; }
     }, 'Save backup');
   } else if (target.id === 'download-database') {
