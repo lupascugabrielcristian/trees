@@ -48,5 +48,5 @@ export function logout() {
 export async function saveCloudBackup(data, userId) {
   if (!app || !import.meta.env.VITE_FIREBASE_STORAGE_BUCKET) throw new Error('Firebase Storage is not configured. See the README for setup.');
   if (!auth.currentUser || auth.currentUser.uid !== userId) throw new Error('Your account changed. Please try again.');
-  await uploadBytes(ref(getStorage(app), `backups/${userId}/grove.db`), data, { contentType: 'application/vnd.sqlite3' });
+  await uploadBytes(ref(getStorage(app), `backups/${userId}/grove.db`), data, { contentType: 'application/json' });
 }

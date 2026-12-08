@@ -79,10 +79,14 @@ export async function importGrove(file) {
   return { tasks, region };
 }
 
-export async function downloadGrove() {
+export async function exportGrove() {
   const { tasks, region } = await readGrove();
   const payload = JSON.stringify({ version: 1, tasks: tasks ?? [], region }, null, 2);
-  const blob = new Blob([payload], { type: 'application/json' });
+  return new Blob([payload], { type: 'application/json' });
+}
+
+export async function downloadGrove() {
+  const blob = await exportGrove();
   const url = URL.createObjectURL(blob);
   const link = document.createElement('a');
   link.href = url;
