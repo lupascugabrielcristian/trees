@@ -437,7 +437,7 @@ function renderSpecies() {
   });
 }
 
-function render(animate = true) {
+function render(animate = true, treeDelay = 0) {
   const trees = treesFor(tasks, now);
   const streak = streakFor(tasks, now);
   const goals = tasks.filter(task => task.type === 'goal' && task.marks.length >= task.target).length;
@@ -447,10 +447,10 @@ function render(animate = true) {
     ['flame', 'goal', streak, 'Day streak', 'Days with a task completed'],
     ['flag', 'repeat', goals, goals === 1 ? 'Goal complete' : 'Goals complete', 'Big things, small steps'],
   ].map(([name, type, value, label, caption]) => `<article class="stat"><span class="species-icon ${type}">${icon(name, 23)}</span><div><div class="stat-value"><strong>${value}</strong><span>${label}</span></div><p>${caption}</p></div></article>`).join('');
-  forest?.update(trees, animate, region);
+  forest?.update(trees, animate, region, treeDelay);
 }
 
-function persist() {
+function persist(treeDelay = 0) {
   saveTasks(tasks);
   unsynced(true);
   const snapshot = JSON.stringify(tasks);
@@ -464,7 +464,32 @@ function persist() {
       showToast(databaseError, 'database');
     }
   });
-  render();
+  render(true, treeDelay);
+}
+
+let clickAudio;
+function playCheckSound() {
+  try {
+    const AudioContext = window.AudioContext || window.webkitAudioContext;
+    if (!AudioContext) return;
+    clickAudio ??= new AudioContext();
+    if (clickAudio.state === 'suspended') clickAudio.resume().catch(() => {});
+    const oscillator = clickAudio.createOscillator();
+    const gain = clickAudio.createGain();
+    const time = clickAudio.currentTime;
+    oscillator.type = 'sine';
+    oscillator.frequency.setValueAtTime(900, time);
+    oscillator.frequency.exponentialRampToValueAtTime(550, time + .055);
+    gain.gain.setValueAtTime(.0001, time);
+    gain.gain.exponentialRampToValueAtTime(.08, time + .005);
+    gain.gain.exponentialRampToValueAtTime(.0001, time + .08);
+    oscillator.connect(gain);
+    gain.connect(clickAudio.destination);
+    oscillator.start(time);
+    oscillator.stop(time + .08);
+  } catch {
+    // Audio is optional when unavailable or blocked by the browser.
+  }
 }
 
 function setType(type) {
@@ -651,8 +676,9 @@ document.addEventListener('click', event => {
     if (!task || selectedDay > now) return;
     const wasDone = task.marks.includes(selectedDay);
     const alreadyPlanted = task.marks.length > 0;
+    playCheckSound();
     toggleMark(task, selectedDay);
-    persist();
+    persist(wasDone ? 0 : 400);
     const focusTarget = taskBody.querySelector(`[data-mark="${task.id}"]`) ?? taskBody.querySelector('#open-list [data-mark]:not(:disabled), #toggle-completed');
     focusTarget?.focus({ preventScroll: true });
     const { name, icon: speciesIcon } = treeFor(task.type);

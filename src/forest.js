@@ -1309,8 +1309,12 @@ export function createForest(container) {
     birds.update(flightTime, landScale, strength, reduced);
     let growing = false;
     for (const [key, tree] of planted) {
+      if (tree.userData.size && tree.userData.growAt > time && !reduced) {
+        growing = true;
+        continue;
+      }
       if (Math.abs(tree.scale.x - tree.userData.size) > .001) {
-        tree.scale.setScalar(THREE.MathUtils.damp(tree.scale.x, tree.userData.size, 7, step));
+        tree.scale.setScalar(THREE.MathUtils.damp(tree.scale.x, tree.userData.size, 5, step));
         growing = true;
       } else if (tree.userData.size === 0) {
         tree.removeFromParent();
@@ -1361,7 +1365,7 @@ export function createForest(container) {
   resize();
 
   const api = {
-    update(trees, animate = true, region = DEFAULT_REGION) {
+    update(trees, animate = true, region = DEFAULT_REGION, treeDelay = 0) {
       lastTrees = trees;
       lastRegion = region;
       const selectedRegion = regionFor(region);
@@ -1421,6 +1425,7 @@ export function createForest(container) {
           const variation = random(hash(`${spec.key}:forest-character`));
           tree.userData.profile = profile;
           tree.userData.dry = Boolean(spec.dry);
+          tree.userData.growAt = performance.now() + treeDelay;
           tree.userData.variation = between(.88, 1.12, variation);
           tree.userData.wind = {
             phase: variation() * TAU,
