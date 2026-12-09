@@ -57,7 +57,7 @@ For passwordless login, also enable **Email link (passwordless sign-in)** in Fir
 
 Set up Cloud Storage for Firebase in the Firebase console (Firebase may require a billing plan), and set `VITE_FIREBASE_STORAGE_BUCKET` to your bucket name. Publish the rules in `storage.rules` to that bucket using the Firebase console's Storage → Rules page. These rules restrict each backup to its authenticated owner; do not use public/test-mode rules for personal data.
 
-Once signed in, choose **Database → Save backup to cloud**. Each save replaces the account's previous cloud backup; it does not automatically sync data or change the local grove. Cloud restore is not yet available in the app.
+Once signed in, choose **Backup → Save** to save a cloud backup. Each save replaces the account's previous cloud backup; it does not automatically sync data or change the local grove. Choose **Backup → Sync** to replace the local grove with that cloud backup after confirming. Download a local backup first if you want to keep your current grove. Cloud downloads require the bucket's CORS configuration to allow the app's origin and GET requests.
 
 ## Development
 

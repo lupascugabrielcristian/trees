@@ -74,8 +74,12 @@ export async function importGrove(file) {
   }
   const tasks = validateTasks(data?.tasks);
   const region = validateRegion(data?.region);
-  await writeGrove(tasks);
-  await writeRegion(region);
+  const db = await openDB();
+  const transaction = db.transaction(STORE, 'readwrite');
+  const store = transaction.objectStore(STORE);
+  store.put({ key: 'tasks', value: tasks });
+  store.put({ key: 'region', value: region });
+  await transactionDone(transaction);
   return { tasks, region };
 }
 

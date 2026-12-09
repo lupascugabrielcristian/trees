@@ -1,6 +1,6 @@
 import { initializeApp } from 'firebase/app';
 import { getAuth, onAuthStateChanged, signInWithEmailAndPassword, createUserWithEmailAndPassword, signOut, sendSignInLinkToEmail, isSignInWithEmailLink, signInWithEmailLink } from 'firebase/auth';
-import { getStorage, ref, uploadBytes } from 'firebase/storage';
+import { getStorage, ref, uploadBytes, getBlob } from 'firebase/storage';
 
 const config = {
   apiKey: import.meta.env.VITE_FIREBASE_API_KEY,
@@ -49,4 +49,12 @@ export async function saveCloudBackup(data, userId) {
   if (!app || !import.meta.env.VITE_FIREBASE_STORAGE_BUCKET) throw new Error('Firebase Storage is not configured. See the README for setup.');
   if (!auth.currentUser || auth.currentUser.uid !== userId) throw new Error('Your account changed. Please try again.');
   await uploadBytes(ref(getStorage(app), `backups/${userId}/grove.db`), data, { contentType: 'application/json' });
+}
+
+export async function loadCloudBackup(userId) {
+  if (!app || !import.meta.env.VITE_FIREBASE_STORAGE_BUCKET) throw new Error('Firebase Storage is not configured. See the README for setup.');
+  if (!auth.currentUser || auth.currentUser.uid !== userId) throw new Error('Your account changed. Please try again.');
+  const backup = await getBlob(ref(getStorage(app), `backups/${userId}/grove.db`), 10 * 1024 * 1024);
+  if (!auth.currentUser || auth.currentUser.uid !== userId) throw new Error('Your account changed. Please try again.');
+  return backup;
 }

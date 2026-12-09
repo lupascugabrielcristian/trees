@@ -5,7 +5,7 @@ import { createForest } from './forest.js';
 import { readGrove, writeGrove, writeRegion, importGrove, downloadGrove, exportGrove } from './database.js';
 import { DEFAULT_REGION, REGIONS, isRegion, regionFor } from './regions.js';
 import { TYPES, dateKey, dateOf, shiftDay, dayGap, inDay, isComplete, tasksForDay, treesFor, streakFor, loadTasks, saveTasks, toggleMark } from './tasks.js';
-import { login, logout, register, watchAuth, sendLoginLink, isLoginLink, completeLoginLink, saveCloudBackup } from './auth.js';
+import { login, logout, register, watchAuth, sendLoginLink, isLoginLink, completeLoginLink, saveCloudBackup, loadCloudBackup } from './auth.js';
 
 const paths = {
   sprout: '<path d="M12 21v-8m0 3C6 16 3 13 3 7c6 0 9 3 9 9Zm0-3c0-6 3-9 9-9 0 6-3 9-9 9Z"/>',
@@ -213,7 +213,7 @@ app.innerHTML = `
     <p>Your tasks and trees are saved in this browser. Download a backup or load another Grove backup.</p>
     <p class="database-status" id="database-status" role="status"></p>
     <input type="file" id="database-file" accept=".json,application/json" hidden />
-    <div class="dialog-actions spread"><button type="button" class="secondary-button" id="load-database">Load</button><button type="button" class="secondary-button" id="cloud-backup" hidden>Save</button><button type="button" class="primary-button" id="download-database">Download backup</button></div>
+    <div class="dialog-actions spread"><button type="button" class="secondary-button" id="load-database">Load</button><button type="button" class="secondary-button" id="cloud-backup" hidden>Save</button><button type="button" class="secondary-button" id="sync-backup" hidden>Sync</button><button type="button" class="primary-button" id="download-database">Download backup</button></div>
   </dialog>
   <dialog class="dialog" id="confirm-dialog">
     <div class="dialog-header"><h2 id="confirm-title"></h2>${iconButton('x', 'Close', 'data-close')}</div>
@@ -341,6 +341,7 @@ watchAuth(user => {
   loginButton.setAttribute('aria-label', label);
   loginButton.title = user ? `Log out (${user.email})` : label;
   document.querySelector('#cloud-backup').hidden = !user;
+  document.querySelector('#sync-backup').hidden = !user;
 });
 
 loginForm.addEventListener('submit', async event => {
@@ -607,6 +608,15 @@ document.addEventListener('click', event => {
         databaseStatus.textContent = `Cloud backup failed. ${detail || 'Check your connection and Firebase Storage setup, then try again.'}`;
       } finally { target.disabled = false; }
     }, 'Save backup');
+  } else if (target.id === 'sync-backup' && currentUser) {
+    const userId = currentUser.uid;
+    openConfirm('Sync from cloud?', 'This replaces your current local tasks, trees, and geographic area with your cloud backup. Download a local backup first if you want to keep them.', () => {
+      restoreBackup(async () => {
+        const backup = await loadCloudBackup(userId);
+        if (currentUser?.uid !== userId) throw new Error('Your account changed. Please try again.');
+        return backup;
+      }, 'Grove synced from cloud.');
+    }, 'Sync');
   } else if (target.id === 'download-database') {
     target.disabled = true;
     (async () => {
@@ -716,37 +726,44 @@ settingsForm.addEventListener('submit', async event => {
   }
 });
 
+async function restoreBackup(getBackup, successMessage) {
+  databaseStatus.textContent = 'Loading backup…';
+  const buttons = [...databaseDialog.querySelectorAll('button')];
+  buttons.forEach(button => { button.disabled = true; });
+  const keepOpen = event => event.preventDefault();
+  databaseDialog.addEventListener('cancel', keepOpen);
+  try {
+    await pendingSave;
+    const backup = await getBackup();
+    const restored = await importGrove(backup);
+    tasks = restored.tasks;
+    region = restored.region;
+    cacheRegion(region);
+    renderSpecies();
+    saveTasks(tasks);
+    unsynced(false);
+    databaseError = '';
+    selectedDay = now;
+    completedOpen = false;
+    render(false);
+    databaseDialog.close();
+    showToast(successMessage, 'database');
+  } catch (error) {
+    console.error('Backup restore failed:', error);
+    databaseStatus.textContent = error?.code === 'storage/object-not-found'
+      ? 'No cloud backup was found for this account.'
+      : `Backup restore failed. ${error?.message || 'Please try again.'}`;
+  } finally {
+    databaseDialog.removeEventListener('cancel', keepOpen);
+    buttons.forEach(button => { button.disabled = false; });
+  }
+}
+
 databaseFile.addEventListener('change', () => {
   const file = databaseFile.files[0];
   databaseFile.value = '';
   if (!file) return;
-  openConfirm('Load this grove?', `“${file.name}” will replace the current tasks and trees. Download a backup first if you want to keep them.`, async () => {
-    databaseStatus.textContent = 'Loading backup…';
-    const buttons = [...databaseDialog.querySelectorAll('button')];
-    buttons.forEach(button => { button.disabled = true; });
-    const keepOpen = event => event.preventDefault();
-    databaseDialog.addEventListener('cancel', keepOpen);
-    try {
-      await pendingSave;
-      const restored = await importGrove(file);
-      tasks = restored.tasks;
-      region = isRegion(restored.region) ? restored.region : DEFAULT_REGION;
-      cacheRegion(region);
-      renderSpecies();
-      saveTasks(tasks);
-      unsynced(false);
-      databaseError = '';
-      selectedDay = now;
-      completedOpen = false;
-      render(false);
-      databaseDialog.close();
-      showToast('Grove loaded.', 'database');
-    } catch (error) { databaseStatus.textContent = error.message; }
-    finally {
-      databaseDialog.removeEventListener('cancel', keepOpen);
-      buttons.forEach(button => { button.disabled = false; });
-    }
-  });
+  openConfirm('Load this grove?', `“${file.name}” will replace the current tasks and trees. Download a backup first if you want to keep them.`, () => restoreBackup(() => file, 'Grove loaded.'));
 });
 
 document.addEventListener('keydown', event => {
