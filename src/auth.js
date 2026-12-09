@@ -54,7 +54,17 @@ export async function saveCloudBackup(data, userId) {
 export async function loadCloudBackup(userId) {
   if (!app || !import.meta.env.VITE_FIREBASE_STORAGE_BUCKET) throw new Error('Firebase Storage is not configured. See the README for setup.');
   if (!auth.currentUser || auth.currentUser.uid !== userId) throw new Error('Your account changed. Please try again.');
-  const backup = await getBlob(ref(getStorage(app), `backups/${userId}/grove.db`), 10 * 1024 * 1024);
-  if (!auth.currentUser || auth.currentUser.uid !== userId) throw new Error('Your account changed. Please try again.');
-  return backup;
+  let timeout;
+  try {
+    const backup = await Promise.race([
+      getBlob(ref(getStorage(app), `backups/${userId}/grove.db`), 10 * 1024 * 1024),
+      new Promise((_, reject) => {
+        timeout = setTimeout(() => reject(new Error('Cloud download timed out. Check your connection and the Storage bucket CORS configuration.')), 15000);
+      }),
+    ]);
+    if (!auth.currentUser || auth.currentUser.uid !== userId) throw new Error('Your account changed. Please try again.');
+    return backup;
+  } finally {
+    clearTimeout(timeout);
+  }
 }

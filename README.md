@@ -59,6 +59,20 @@ Set up Cloud Storage for Firebase in the Firebase console (Firebase may require 
 
 Once signed in, choose **Backup → Save** to save a cloud backup. Each save replaces the account's previous cloud backup; it does not automatically sync data or change the local grove. Choose **Backup → Sync** to replace the local grove with that cloud backup after confirming. Download a local backup first if you want to keep your current grove. Cloud downloads require the bucket's CORS configuration to allow the app's origin and GET requests.
 
+To configure CORS, create a `cors.json` file with your actual Railway origin (and `http://localhost:5173` if using the local development server):
+
+```json
+[
+  {
+    "origin": ["https://your-app.up.railway.app", "http://localhost:5173"],
+    "method": ["GET"],
+    "maxAgeSeconds": 3600
+  }
+]
+```
+
+Using the Google Cloud CLI with an account permitted to update the bucket, run `gcloud storage buckets update gs://YOUR_BUCKET_NAME --cors-file=cors.json`. CORS does not replace the Firebase Storage security rules. If your app uses a different domain or local port, add its exact origin too.
+
 ## Development
 
 The interface uses vanilla JavaScript and CSS, the forest uses Three.js, and Vite serves the app. Data is stored in the browser with IndexedDB.
